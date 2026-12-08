@@ -381,7 +381,7 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
 
 ### 15.9 Pruebas y verificación
 
-- Pruebas .NET: **76** (49 de impresión + 27 de API). Pruebas PWA: **21**.
+- Pruebas .NET: **76** (49 de impresión + 27 de API). Pruebas PWA: **22**.
 - Cubren: bytes ESC/POS, tickets, monitor, idempotencia concurrente, numeración, totales,
   precios históricos, recuperación al reiniciar, cola con `FakeTransport`, pago idempotente,
   reimpresión, reportes, respaldo consistente y administración con PIN.
