@@ -1,0 +1,609 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Comedor.Api.Configuracion;
+using Comedor.Api.Data;
+using Comedor.Api.DTOs;
+using Comedor.Api.Entities;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+namespace Comedor.Api.Services;
+
+public sealed record ResultadoCreacionComanda(
+    int Codigo,
+    ComandaResumenDto? Comanda,
+    string? Titulo,
+    string? Detalle);
+
+public sealed record ResultadoListaComandas(
+    int Codigo,
+    ListaComandasDto? Lista,
+    string? Titulo,
+    string? Detalle);
+
+public sealed class ComandaService
+{
+    private const int MaxLineas = 100;
+    private const int MaxCantidadPorLinea = 99;
+
+    // Bloqueo en proceso para numeración consecutiva y re-chequeo de idempotencia.
+    private static readonly SemaphoreSlim BloqueoCreacion = new(1, 1);
+
+    private readonly ComedorDbContext _db;
+    private readonly RelojComedor _reloj;
+    private readonly PrintQueueSignal _cola;
+    private readonly ComedorOptions _opciones;
+    private readonly ILogger<ComandaService> _log;
+
+    public ComandaService(
+        ComedorDbContext db,
+        RelojComedor reloj,
+        PrintQueueSignal cola,
+        ComedorOptions opciones,
+        ILogger<ComandaService> log)
+    {
+        _db = db;
+        _reloj = reloj;
+        _cola = cola;
+        _opciones = opciones;
+        _log = log;
+    }
+
+    public async Task<ResultadoCreacionComanda> CrearAsync(
+        CrearComandaRequest? solicitud,
+        string? claveCabecera,
+        CancellationToken ct)
+    {
+        if (solicitud is null)
+        {
+            return Error(400, "Solicitud inválida", "El cuerpo de la solicitud es obligatorio.");
+        }
+
+        var clave = (string.IsNullOrWhiteSpace(claveCabecera) ? solicitud.ClaveIdempotencia : claveCabecera)?.Trim();
+        if (string.IsNullOrWhiteSpace(clave))
+        {
+            return Error(
+                400,
+                "Solicitud inválida",
+                "Falta la clave de idempotencia. Envíela en la cabecera 'Idempotency-Key' o en el campo 'claveIdempotencia'.");
+        }
+
+        if (clave.Length > 100)
+        {
+            return Error(400, "Solicitud inválida", "La clave de idempotencia no puede superar 100 caracteres.");
+        }
+
+        if (!TryParseEnumPorNombre<TipoPedido>(solicitud.TipoPedido, out var tipoPedido))
+        {
+            return Error(400, "Solicitud inválida", "El tipo de pedido debe ser PARA_AQUI o PARA_LLEVAR.");
+        }
+
+        var nombre = (solicitud.NombreCliente ?? string.Empty).Trim();
+        if (nombre.Length is < 1 or > 80 || nombre.Any(char.IsControl))
+        {
+            return Error(400, "Solicitud inválida", "El nombre del cliente es obligatorio y debe tener entre 1 y 80 caracteres.");
+        }
+
+        var observaciones = string.IsNullOrWhiteSpace(solicitud.ObservacionesGenerales)
+            ? null
+            : solicitud.ObservacionesGenerales.Trim();
+
+        if (observaciones is { Length: > 300 })
+        {
+            return Error(400, "Solicitud inválida", "Las observaciones generales no pueden superar 300 caracteres.");
+        }
+
+        if (solicitud.Lineas is null || solicitud.Lineas.Count == 0)
+        {
+            return Error(400, "Solicitud inválida", "La comanda debe tener al menos un producto.");
+        }
+
+        if (solicitud.Lineas.Count > MaxLineas)
+        {
+            return Error(400, "Solicitud inválida", $"La comanda no puede tener más de {MaxLineas} líneas.");
+        }
+
+        var lineas = new List<LineaNormalizada>();
+        foreach (var linea in solicitud.Lineas)
+        {
+            if (linea is null || linea.ProductoId <= 0)
+            {
+                return Error(400, "Solicitud inválida", "Todas las líneas deben indicar un producto válido.");
+            }
+
+            if (linea.Cantidad is < 1 or > MaxCantidadPorLinea)
+            {
+                return Error(
+                    400,
+                    "Solicitud inválida",
+                    $"La cantidad de cada línea debe estar entre 1 y {MaxCantidadPorLinea}.");
+            }
+
+            var observacionLinea = string.IsNullOrWhiteSpace(linea.Observaciones)
+                ? null
+                : linea.Observaciones.Trim();
+
+            if (observacionLinea is { Length: > 200 })
+            {
+                return Error(400, "Solicitud inválida", "Las observaciones de una línea no pueden superar 200 caracteres.");
+            }
+
+            lineas.Add(new LineaNormalizada(linea.ProductoId, linea.Cantidad, observacionLinea));
+        }
+
+        var huella = CalcularHuella(tipoPedido, nombre, observaciones, lineas);
+
+        await BloqueoCreacion.WaitAsync(ct);
+        try
+        {
+            var existente = await _db.Comandas
+                .AsNoTracking()
+                .Include(c => c.TrabajosImpresion)
+                .SingleOrDefaultAsync(c => c.ClaveIdempotencia == clave, ct);
+
+            if (existente is not null)
+            {
+                return CompararExistente(existente, huella);
+            }
+
+            var idsProductos = lineas.Select(l => l.ProductoId).Distinct().ToArray();
+            var productos = await _db.Productos
+                .AsNoTracking()
+                .Include(p => p.Categoria)
+                .Where(p => idsProductos.Contains(p.Id))
+                .ToDictionaryAsync(p => p.Id, ct);
+
+            foreach (var linea in lineas)
+            {
+                if (!productos.TryGetValue(linea.ProductoId, out var producto))
+                {
+                    return Error(400, "Solicitud inválida", $"El producto {linea.ProductoId} no existe.");
+                }
+
+                if (!producto.Activo || producto.Categoria is null || !producto.Categoria.Activa)
+                {
+                    return Error(400, "Solicitud inválida", $"El producto '{producto.Nombre}' no está disponible.");
+                }
+            }
+
+            var fechaOperativa = _reloj.FechaOperativaActual();
+            var ahora = _reloj.AhoraUtc.UtcDateTime;
+
+            Comanda? creada = null;
+
+            for (var intento = 1; intento <= 3; intento++)
+            {
+                _db.ChangeTracker.Clear();
+
+                var comanda = ConstruirComanda(
+                    tipoPedido,
+                    nombre,
+                    observaciones,
+                    clave,
+                    huella,
+                    fechaOperativa,
+                    ahora,
+                    lineas,
+                    productos);
+
+                await using var transaccion = await _db.Database.BeginTransactionAsync(ct);
+                try
+                {
+                    var ultimoNumero = await _db.Comandas
+                        .Where(c => c.FechaOperativa == fechaOperativa)
+                        .MaxAsync(c => (int?)c.NumeroDiario, ct) ?? 0;
+
+                    comanda.NumeroDiario = ultimoNumero + 1;
+                    _db.Comandas.Add(comanda);
+                    await _db.SaveChangesAsync(ct);
+                    await transaccion.CommitAsync(ct);
+                    creada = comanda;
+                    break;
+                }
+                catch (DbUpdateException ex) when (EsConflictoClaveIdempotencia(ex))
+                {
+                    await transaccion.RollbackAsync(ct);
+                    _db.ChangeTracker.Clear();
+
+                    var otro = await _db.Comandas
+                        .AsNoTracking()
+                        .Include(c => c.TrabajosImpresion)
+                        .SingleOrDefaultAsync(c => c.ClaveIdempotencia == clave, ct);
+
+                    if (otro is not null)
+                    {
+                        return CompararExistente(otro, huella);
+                    }
+
+                    throw;
+                }
+                catch (DbUpdateException ex) when (EsConflictoNumeracion(ex) && intento < 3)
+                {
+                    await transaccion.RollbackAsync(ct);
+                    _db.ChangeTracker.Clear();
+                    _log.LogWarning(ex, "Conflicto de numeración diaria; reintentando intento {Intento}.", intento + 1);
+                    await Task.Delay(25 * intento, ct);
+                }
+            }
+
+            if (creada is null)
+            {
+                throw new InvalidOperationException("No se pudo asignar el número diario de la comanda.");
+            }
+
+            _log.LogInformation(
+                "Comanda {NumeroDiario}/{FechaOperativa} creada con id {ComandaId} y trabajo de impresión pendiente.",
+                creada.NumeroDiario,
+                creada.FechaOperativa,
+                creada.Id);
+
+            _cola.Notificar();
+            return new ResultadoCreacionComanda(201, MapearResumen(creada), null, null);
+        }
+        finally
+        {
+            BloqueoCreacion.Release();
+        }
+    }
+
+    public async Task<ResultadoListaComandas> ListarAsync(
+        string? fecha,
+        string? estadoPago,
+        string? q,
+        int pagina,
+        CancellationToken ct)
+    {
+        if (pagina < 1)
+        {
+            return new ResultadoListaComandas(400, null, "Solicitud inválida", "La página debe ser mayor o igual a 1.");
+        }
+
+        var consulta = _db.Comandas
+            .AsNoTracking()
+            .Include(c => c.TrabajosImpresion)
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(fecha))
+        {
+            try
+            {
+                _ = RelojComedor.ParsearFecha(fecha);
+            }
+            catch (FormatException ex)
+            {
+                return new ResultadoListaComandas(400, null, "Solicitud inválida", ex.Message);
+            }
+
+            consulta = consulta.Where(c => c.FechaOperativa == fecha);
+        }
+        else if (string.IsNullOrWhiteSpace(q))
+        {
+            var hoy = _reloj.FechaOperativaActual();
+            consulta = consulta.Where(c => c.FechaOperativa == hoy);
+        }
+
+        if (!string.IsNullOrWhiteSpace(estadoPago))
+        {
+            if (!TryParseEnumPorNombre<EstadoPago>(estadoPago, out var estado))
+            {
+                return new ResultadoListaComandas(
+                    400,
+                    null,
+                    "Solicitud inválida",
+                    "El estado de pago debe ser SIN_PAGAR o PAGADA.");
+            }
+
+            consulta = consulta.Where(c => c.EstadoPago == estado);
+        }
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var buscado = q.Trim();
+            if (buscado.Length > 80)
+            {
+                return new ResultadoListaComandas(
+                    400,
+                    null,
+                    "Solicitud inválida",
+                    "La búsqueda no puede superar 80 caracteres.");
+            }
+
+            var patron = $"%{buscado}%";
+            if (int.TryParse(buscado, out var numero))
+            {
+                consulta = consulta.Where(c =>
+                    c.NumeroDiario == numero || EF.Functions.Like(c.NombreCliente, patron));
+            }
+            else
+            {
+                consulta = consulta.Where(c => EF.Functions.Like(c.NombreCliente, patron));
+            }
+        }
+
+        var total = await consulta.CountAsync(ct);
+        var tamano = _opciones.PaginaComandas;
+        var items = await consulta
+            .OrderByDescending(c => c.FechaCreacion)
+            .ThenByDescending(c => c.NumeroDiario)
+            .Skip((pagina - 1) * tamano)
+            .Take(tamano)
+            .ToListAsync(ct);
+
+        return new ResultadoListaComandas(
+            200,
+            new ListaComandasDto(pagina, tamano, total, items.Select(c => MapearResumen(c)).ToArray()),
+            null,
+            null);
+    }
+
+    public async Task<ComandaDetalleDto?> ObtenerDetalleAsync(Guid id, CancellationToken ct)
+    {
+        var comanda = await _db.Comandas
+            .AsNoTracking()
+            .Include(c => c.Detalles)
+            .Include(c => c.TrabajosImpresion)
+            .SingleOrDefaultAsync(c => c.Id == id, ct);
+
+        return comanda is null ? null : MapearDetalle(comanda);
+    }
+
+    public async Task<ComandaDetalleDto?> ObtenerDetallePorNumeroAsync(
+        string fecha,
+        int numero,
+        CancellationToken ct)
+    {
+        var comanda = await _db.Comandas
+            .AsNoTracking()
+            .Include(c => c.Detalles)
+            .Include(c => c.TrabajosImpresion)
+            .SingleOrDefaultAsync(c => c.FechaOperativa == fecha && c.NumeroDiario == numero, ct);
+
+        return comanda is null ? null : MapearDetalle(comanda);
+    }
+
+    public async Task<ComandaDetalleDto?> MarcarPagadaAsync(Guid id, CancellationToken ct)
+    {
+        var existe = await _db.Comandas.AnyAsync(c => c.Id == id, ct);
+        if (!existe)
+        {
+            return null;
+        }
+
+        var ahora = _reloj.AhoraUtc.UtcDateTime;
+        await _db.Comandas
+            .Where(c => c.Id == id && c.EstadoPago == EstadoPago.SIN_PAGAR)
+            .ExecuteUpdateAsync(
+                actualizacion => actualizacion
+                    .SetProperty(c => c.EstadoPago, EstadoPago.PAGADA)
+                    .SetProperty(c => c.FechaPago, ahora),
+                ct);
+
+        return await ObtenerDetalleAsync(id, ct);
+    }
+
+    public async Task<ReimpresionRespuesta?> CrearReimpresionAsync(Guid comandaId, CancellationToken ct)
+    {
+        var existe = await _db.Comandas.AnyAsync(c => c.Id == comandaId, ct);
+        if (!existe)
+        {
+            return null;
+        }
+
+        var ultimoIntento = await _db.TrabajosImpresion
+            .Where(t => t.ComandaId == comandaId)
+            .MaxAsync(t => (int?)t.NumeroIntento, ct) ?? 0;
+
+        var trabajo = new TrabajoImpresion
+        {
+            ComandaId = comandaId,
+            NumeroIntento = ultimoIntento + 1,
+            TipoImpresion = TipoImpresion.REIMPRESION,
+            Estado = EstadoImpresion.PENDIENTE,
+            FechaCreacion = _reloj.AhoraUtc.UtcDateTime,
+        };
+
+        _db.TrabajosImpresion.Add(trabajo);
+        await _db.SaveChangesAsync(ct);
+        _cola.Notificar();
+
+        _log.LogInformation(
+            "Reimpresión manual creada para la comanda {ComandaId}: trabajo {TrabajoId}, intento {Intento}.",
+            comandaId,
+            trabajo.Id,
+            trabajo.NumeroIntento);
+
+        return new ReimpresionRespuesta(trabajo.Id, trabajo.NumeroIntento, trabajo.Estado.ToString());
+    }
+
+    private static Comanda ConstruirComanda(
+        TipoPedido tipoPedido,
+        string nombre,
+        string? observaciones,
+        string clave,
+        string huella,
+        string fechaOperativa,
+        DateTime ahora,
+        IReadOnlyList<LineaNormalizada> lineas,
+        IReadOnlyDictionary<int, Producto> productos)
+    {
+        var comanda = new Comanda
+        {
+            FechaOperativa = fechaOperativa,
+            TipoPedido = tipoPedido,
+            NombreCliente = nombre,
+            ObservacionesGenerales = observaciones,
+            FechaCreacion = ahora,
+            EstadoPago = EstadoPago.SIN_PAGAR,
+            ClaveIdempotencia = clave,
+            HuellaSolicitud = huella,
+        };
+
+        long total = 0;
+        foreach (var linea in lineas)
+        {
+            var producto = productos[linea.ProductoId];
+            var subtotal = checked(producto.PrecioCentavos * linea.Cantidad);
+            total = checked(total + subtotal);
+
+            comanda.Detalles.Add(new DetalleComanda
+            {
+                ComandaId = comanda.Id,
+                ProductoId = producto.Id,
+                NombreProducto = producto.Nombre,
+                Cantidad = linea.Cantidad,
+                PrecioUnitarioCentavos = producto.PrecioCentavos,
+                SubtotalCentavos = subtotal,
+                Observaciones = linea.Observaciones,
+            });
+        }
+
+        comanda.TotalCentavos = total;
+        comanda.TrabajosImpresion.Add(new TrabajoImpresion
+        {
+            ComandaId = comanda.Id,
+            NumeroIntento = 1,
+            TipoImpresion = TipoImpresion.ORIGINAL,
+            Estado = EstadoImpresion.PENDIENTE,
+            FechaCreacion = ahora,
+        });
+
+        return comanda;
+    }
+
+    private static ResultadoCreacionComanda CompararExistente(Comanda existente, string huella)
+    {
+        if (!string.Equals(existente.HuellaSolicitud, huella, StringComparison.Ordinal))
+        {
+            return Error(
+                409,
+                "Conflicto de idempotencia",
+                "La clave de idempotencia ya fue usada con datos distintos. No se creó ni modificó ninguna comanda.");
+        }
+
+        return new ResultadoCreacionComanda(
+            200,
+            MapearResumen(existente, reutilizada: true),
+            null,
+            null);
+    }
+
+    private static string CalcularHuella(
+        TipoPedido tipoPedido,
+        string nombre,
+        string? observaciones,
+        IReadOnlyList<LineaNormalizada> lineas)
+    {
+        var canonico = new
+        {
+            tipoPedido = tipoPedido.ToString(),
+            nombre,
+            observaciones,
+            lineas = lineas
+                .Select(l => new { l.ProductoId, l.Cantidad, l.Observaciones })
+                .OrderBy(l => l.ProductoId)
+                .ThenBy(l => l.Observaciones, StringComparer.Ordinal)
+                .ThenBy(l => l.Cantidad)
+                .ToArray(),
+        };
+
+        var json = JsonSerializer.Serialize(canonico);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json))).ToLowerInvariant();
+    }
+
+    private static bool TryParseEnumPorNombre<T>(string? valor, out T resultado) where T : struct, Enum
+    {
+        resultado = default;
+        if (string.IsNullOrWhiteSpace(valor) || int.TryParse(valor, out _))
+        {
+            return false;
+        }
+
+        foreach (var nombre in Enum.GetNames<T>())
+        {
+            if (string.Equals(nombre, valor, StringComparison.OrdinalIgnoreCase))
+            {
+                resultado = Enum.Parse<T>(nombre);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool EsConflictoClaveIdempotencia(DbUpdateException ex)
+    {
+        return ex.InnerException is SqliteException { SqliteErrorCode: 19 } sqlite
+               && sqlite.Message.Contains("ClaveIdempotencia", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool EsConflictoNumeracion(DbUpdateException ex)
+    {
+        return ex.InnerException is SqliteException { SqliteErrorCode: 19 } sqlite
+               && sqlite.Message.Contains("NumeroDiario", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static ResultadoCreacionComanda Error(int codigo, string titulo, string detalle) =>
+        new(codigo, null, titulo, detalle);
+
+    public static ComandaResumenDto MapearResumen(Comanda comanda, bool reutilizada = false)
+    {
+        var ultimoTrabajo = comanda.TrabajosImpresion
+            .OrderByDescending(t => t.FechaCreacion)
+            .ThenByDescending(t => t.NumeroIntento)
+            .FirstOrDefault();
+
+        return new ComandaResumenDto(
+            comanda.Id,
+            comanda.FechaOperativa,
+            comanda.NumeroDiario,
+            comanda.TipoPedido.ToString(),
+            comanda.NombreCliente,
+            comanda.TotalCentavos,
+            comanda.EstadoPago.ToString(),
+            (ultimoTrabajo?.Estado ?? EstadoImpresion.PENDIENTE).ToString(),
+            comanda.FechaCreacion,
+            comanda.FechaPago,
+            reutilizada);
+    }
+
+    public static TrabajoImpresionDto MapearTrabajo(TrabajoImpresion trabajo)
+    {
+        return new TrabajoImpresionDto(
+            trabajo.Id,
+            trabajo.NumeroIntento,
+            trabajo.TipoImpresion.ToString(),
+            trabajo.Estado.ToString(),
+            trabajo.FechaCreacion,
+            trabajo.FechaEnvio,
+            trabajo.FechaResultado,
+            trabajo.IdTransporte,
+            trabajo.MensajeError,
+            trabajo.FechaReporte);
+    }
+
+    private static ComandaDetalleDto MapearDetalle(Comanda comanda)
+    {
+        var lineas = comanda.Detalles
+            .OrderBy(d => d.Id)
+            .Select(d => new LineaComandaDto(
+                d.Id,
+                d.ProductoId,
+                d.NombreProducto,
+                d.Cantidad,
+                d.PrecioUnitarioCentavos,
+                d.SubtotalCentavos,
+                d.Observaciones))
+            .ToArray();
+
+        var trabajos = comanda.TrabajosImpresion
+            .OrderByDescending(t => t.FechaCreacion)
+            .ThenByDescending(t => t.NumeroIntento)
+            .Select(MapearTrabajo)
+            .ToArray();
+
+        return new ComandaDetalleDto(MapearResumen(comanda), lineas, trabajos);
+    }
+
+    private sealed record LineaNormalizada(int ProductoId, int Cantidad, string? Observaciones);
+}

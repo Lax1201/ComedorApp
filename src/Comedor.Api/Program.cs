@@ -1,51 +1,158 @@
+using System.Globalization;
 using System.Text.Json;
+using Comedor.Api.Configuracion;
+using Comedor.Api.Data;
 using Comedor.Api.Endpoints;
 using Comedor.Api.Services;
 using Comedor.Printing;
 using Comedor.Printing.Transports;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting.WindowsServices;
+using Serilog;
+using Serilog.Events;
 
-// La API debe leer appsettings.json desde su carpeta publicada, no desde el directorio
-// de trabajo (los servicios de Windows arrancan en System32).
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
     Args = args,
     ContentRootPath = AppContext.BaseDirectory,
 });
-builder.Host.UseWindowsService(options => options.ServiceName = "ComedorApi");
 
-var opcionesImpresion = builder.Configuration
-    .GetSection(PrintingOptions.Seccion)
-    .Get<PrintingOptions>() ?? new PrintingOptions();
+// Configuración de runtime (HTTPS, PIN inicial) fuera del repositorio y de la carpeta publicada.
+// No se carga en Testing para que las pruebas no dependan de C:\ProgramData.
+var opcionesIniciales = builder.Configuration
+    .GetSection(ComedorOptions.Seccion)
+    .Get<ComedorOptions>() ?? new ComedorOptions();
 
-try
+if (!builder.Environment.IsEnvironment("Testing")
+    && opcionesIniciales.CargarConfiguracionRuntime)
 {
-    opcionesImpresion.Validar();
-}
-catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
-{
-    throw new InvalidOperationException($"Configuración Printing inválida: {ex.Message}", ex);
-}
-
-builder.Services.AddSingleton(opcionesImpresion);
-builder.Services.AddSingleton(new TicketRenderer(opcionesImpresion));
-builder.Services.AddSingleton<IPrinterTransport>(sp =>
-{
-    var opciones = sp.GetRequiredService<PrintingOptions>();
-    return opciones.Transport.Trim().ToLowerInvariant() switch
+    var directorioConfig = Path.GetFullPath(opcionesIniciales.ObtenerDirectorioConfig());
+    if (Directory.Exists(directorioConfig))
     {
-        "windowsspooler" => CrearTransporteWindows(opciones),
-        "file" => new FileTransport(opciones),
-        "fake" => new FakeTransport(),
-        _ => throw new InvalidOperationException(
-            $"Printing:Transport '{opciones.Transport}' no es válido. Use WindowsSpooler, File o Fake."),
-    };
+        foreach (var archivo in Directory
+                     .GetFiles(directorioConfig, "*.json")
+                     .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
+        {
+            builder.Configuration.AddJsonFile(archivo, optional: true, reloadOnChange: false);
+        }
+
+        // Las variables de entorno siguen teniendo prioridad sobre los archivos de runtime.
+        builder.Configuration.AddEnvironmentVariables();
+    }
+}
+
+var opcionesHttps = builder.Configuration
+    .GetSection(HttpsOptions.Seccion)
+    .Get<HttpsOptions>() ?? new HttpsOptions();
+
+if (opcionesHttps.Enabled)
+{
+    opcionesHttps.Validar();
+    builder.WebHost.ConfigureKestrel(kestrel =>
+    {
+        kestrel.AddServerHeader = false;
+        kestrel.ListenLocalhost(opcionesHttps.HttpLocalPort);
+        kestrel.ListenAnyIP(opcionesHttps.Port, listen =>
+            listen.UseHttps(opcionesHttps.PfxPath, opcionesHttps.PfxPassword));
+    });
+}
+
+builder.Host.UseWindowsService(opciones => opciones.ServiceName = "ComedorApi");
+
+builder.Host.UseSerilog((contexto, _, configuracionLogger) =>
+{
+    var opciones = contexto.Configuration
+        .GetSection(ComedorOptions.Seccion)
+        .Get<ComedorOptions>() ?? new ComedorOptions();
+
+    configuracionLogger
+        .MinimumLevel.Information()
+        .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
+        .Enrich.FromLogContext()
+        .WriteTo.Console(formatProvider: CultureInfo.InvariantCulture);
+
+    try
+    {
+        var rutas = new RutasComedor(opciones);
+        rutas.CrearDirectorios();
+        configuracionLogger.WriteTo.File(
+            Path.Combine(rutas.DirectorioLogs, "comedor-.log"),
+            rollingInterval: RollingInterval.Day,
+            retainedFileCountLimit: 14,
+            shared: true,
+            formatProvider: CultureInfo.InvariantCulture);
+    }
+    catch
+    {
+        // Si no se puede escribir el log en disco, la consola sigue funcionando.
+    }
 });
+
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(sp =>
+{
+    var opciones = sp.GetRequiredService<IConfiguration>()
+        .GetSection(ComedorOptions.Seccion)
+        .Get<ComedorOptions>() ?? new ComedorOptions();
+    opciones.Validar();
+    return opciones;
+});
+builder.Services.AddSingleton(sp =>
+{
+    var opciones = sp.GetRequiredService<IConfiguration>()
+        .GetSection(AdminOptions.Seccion)
+        .Get<AdminOptions>() ?? new AdminOptions();
+    opciones.Validar();
+    return opciones;
+});
+builder.Services.AddSingleton(sp =>
+{
+    var opciones = sp.GetRequiredService<IConfiguration>()
+        .GetSection(BackupsOptions.Seccion)
+        .Get<BackupsOptions>() ?? new BackupsOptions();
+    opciones.Validar();
+    return opciones;
+});
+builder.Services.AddSingleton(sp =>
+{
+    var opciones = sp.GetRequiredService<IConfiguration>()
+        .GetSection(PrintingOptions.Seccion)
+        .Get<PrintingOptions>() ?? new PrintingOptions();
+    opciones.Validar();
+    return opciones;
+});
+builder.Services.AddSingleton(sp => new RutasComedor(sp.GetRequiredService<ComedorOptions>()));
+builder.Services.AddSingleton<RelojComedor>();
+builder.Services.AddSingleton<InicioServidor>();
+builder.Services.AddSingleton<SqlitePragmaInterceptor>();
+
+builder.Services.AddDbContext<ComedorDbContext>((sp, opciones) =>
+{
+    var rutas = sp.GetRequiredService<RutasComedor>();
+    rutas.CrearDirectorios();
+    opciones.UseSqlite(SqliteConnectionStringFactory.Crear(rutas.RutaBaseDatos));
+    opciones.AddInterceptors(sp.GetRequiredService<SqlitePragmaInterceptor>());
+    if (sp.GetRequiredService<IHostEnvironment>().IsDevelopment())
+    {
+        opciones.EnableSensitiveDataLogging();
+    }
+});
+
+builder.Services.AddSingleton<TicketRenderer>(sp =>
+    new TicketRenderer(sp.GetRequiredService<PrintingOptions>()));
+builder.Services.AddSingleton<IPrinterTransport>(CrearTransporte);
 builder.Services.AddSingleton(sp => PrintJobMonitor.DesdeOpciones(
     sp.GetRequiredService<IPrinterTransport>(),
     sp.GetRequiredService<PrintingOptions>()));
+builder.Services.AddSingleton<PrintSubmissionGate>();
+builder.Services.AddSingleton<PrintQueueSignal>();
 builder.Services.AddSingleton<PrintTestService>();
+builder.Services.AddScoped<ComandaService>();
+builder.Services.AddScoped<PrintJobProcessor>();
+builder.Services.AddScoped<PrintRecoveryService>();
+builder.Services.AddScoped<InicializadorBaseDatos>();
+builder.Services.AddHostedService<PrintQueueService>();
 
 builder.Services.ConfigureHttpJsonOptions(opciones =>
 {
@@ -54,6 +161,8 @@ builder.Services.ConfigureHttpJsonOptions(opciones =>
 builder.Services.AddProblemDetails();
 
 var app = builder.Build();
+
+app.UseSerilogRequestLogging();
 
 app.UseExceptionHandler(errorApp =>
 {
@@ -71,10 +180,39 @@ app.UseExceptionHandler(errorApp =>
     });
 });
 
+using (var scope = app.Services.CreateScope())
+{
+    var inicializador = scope.ServiceProvider.GetRequiredService<InicializadorBaseDatos>();
+    await inicializador.InicializarAsync(CancellationToken.None);
+}
+
+if (opcionesHttps.Enabled)
+{
+    app.Logger.LogInformation(
+        "HTTPS habilitado en el puerto {Puerto}; HTTP local de diagnóstico en {HttpLocalPort}.",
+        opcionesHttps.Port,
+        opcionesHttps.HttpLocalPort);
+}
+
 app.MapSalud();
-app.MapImpresionEndpoints(opcionesImpresion, opcionesImpresion.EnableTestEndpoints);
+app.MapCatalogoEndpoints();
+app.MapComandasEndpoints();
+app.MapImpresionEndpoints(app.Configuration.GetValue<bool>("Printing:EnableTestEndpoints"));
 
 app.Run();
+
+static IPrinterTransport CrearTransporte(IServiceProvider sp)
+{
+    var opciones = sp.GetRequiredService<PrintingOptions>();
+    return opciones.Transport.Trim().ToLowerInvariant() switch
+    {
+        "windowsspooler" => CrearTransporteWindows(opciones),
+        "file" => new FileTransport(opciones),
+        "fake" => new FakeTransport(),
+        _ => throw new InvalidOperationException(
+            $"Printing:Transport '{opciones.Transport}' no es válido. Use WindowsSpooler, File o Fake."),
+    };
+}
 
 static IPrinterTransport CrearTransporteWindows(PrintingOptions opciones)
 {
@@ -86,3 +224,5 @@ static IPrinterTransport CrearTransporteWindows(PrintingOptions opciones)
 
     return new WindowsSpoolerTransport(opciones.PrinterName);
 }
+
+public partial class Program;

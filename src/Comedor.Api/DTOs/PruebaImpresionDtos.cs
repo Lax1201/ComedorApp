@@ -26,8 +26,12 @@ public sealed record EstadoImpresionRespuesta(
     int Columnas,
     CodePageRespuesta CodePage,
     SaludRespuesta Salud,
+    int ColaPendiente,
+    int ColaEnProceso,
+    int ColaEnviada,
     int PruebasEnCurso,
-    bool PruebasHabilitadas);
+    bool PruebasHabilitadas,
+    TrabajoImpresionDto? UltimoTrabajo);
 
 public sealed record ImpresoraRespuesta(
     string Nombre,

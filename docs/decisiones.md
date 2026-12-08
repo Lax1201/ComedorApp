@@ -264,3 +264,7 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
   driver y estado.
 - **Pendiente de cierre:** la ejecución de `docs/calibracion-impresora.md` con la PR-200
   física. Hasta entonces, los valores de `Printing` siguen siendo supuestos.
+
+## 0. Fase 2 — configuración de impresión aceptada
+
+- La configuración de impresión de la Fase 1 (incluido `StoreName: "Desayunos La Bajada"`) se aceptó como definitiva sin calibración adicional; no se modifican sus valores en la Fase 2.

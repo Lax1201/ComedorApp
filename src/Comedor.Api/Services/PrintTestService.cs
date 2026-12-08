@@ -74,7 +74,7 @@ public sealed class PrintTestService
     private readonly PrintingOptions _opciones;
     private readonly ILogger<PrintTestService> _log;
     private readonly IHostApplicationLifetime _vida;
-    private readonly SemaphoreSlim _turnoEnvio = new(1, 1);
+    private readonly PrintSubmissionGate _puerta;
     private readonly object _candado = new();
     private readonly Dictionary<Guid, PruebaImpresion> _pruebas = new();
     private readonly LinkedList<Guid> _orden = new();
@@ -84,6 +84,7 @@ public sealed class PrintTestService
         PrintJobMonitor monitor,
         TicketRenderer renderer,
         PrintingOptions opciones,
+        PrintSubmissionGate puerta,
         ILogger<PrintTestService> log,
         IHostApplicationLifetime vida)
     {
@@ -91,6 +92,7 @@ public sealed class PrintTestService
         _monitor = monitor;
         _renderer = renderer;
         _opciones = opciones;
+        _puerta = puerta;
         _log = log;
         _vida = vida;
     }
@@ -109,7 +111,7 @@ public sealed class PrintTestService
         }
 
         PrintSubmissionResult envio;
-        await _turnoEnvio.WaitAsync(ct).ConfigureAwait(false);
+        await _puerta.EsperarAsync(ct).ConfigureAwait(false);
         try
         {
             _log.LogInformation(
@@ -125,7 +127,7 @@ public sealed class PrintTestService
         }
         finally
         {
-            _turnoEnvio.Release();
+            _puerta.Liberar();
         }
 
         if (!envio.Exito)

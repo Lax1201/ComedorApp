@@ -1,10 +1,13 @@
 using System.ComponentModel;
 using System.Runtime.Versioning;
 using System.Text.Json;
+using Comedor.Api.Data;
 using Comedor.Api.DTOs;
+using Comedor.Api.Entities;
 using Comedor.Api.Services;
 using Comedor.Printing;
 using Comedor.Printing.Transports;
+using Microsoft.EntityFrameworkCore;
 
 namespace Comedor.Api.Endpoints;
 
@@ -12,12 +15,16 @@ public static class ImpresionEndpoints
 {
     public static IEndpointRouteBuilder MapImpresionEndpoints(
         this IEndpointRouteBuilder app,
-        PrintingOptions opciones,
         bool habilitarPruebas)
     {
         app.MapGet(
             "/api/impresion/estado",
-            async (IPrinterTransport transporte, PrintTestService servicio, CancellationToken ct) =>
+            async (
+                IPrinterTransport transporte,
+                PrintingOptions opciones,
+                PrintTestService servicio,
+                ComedorDbContext db,
+                CancellationToken ct) =>
             {
                 PrinterHealth salud;
                 try
@@ -35,14 +42,73 @@ public static class ImpresionEndpoints
                         $"No se pudo consultar la impresora: {ex.Message}");
                 }
 
+                var pendientes = await db.TrabajosImpresion
+                    .CountAsync(t => t.Estado == EstadoImpresion.PENDIENTE, ct);
+                var enProceso = await db.TrabajosImpresion
+                    .CountAsync(t => t.Estado == EstadoImpresion.EN_PROCESO, ct);
+                var enviados = await db.TrabajosImpresion
+                    .CountAsync(t => t.Estado == EstadoImpresion.ENVIADO, ct);
+
+                var ultimo = await db.TrabajosImpresion
+                    .AsNoTracking()
+                    .OrderByDescending(t => t.FechaCreacion)
+                    .ThenByDescending(t => t.NumeroIntento)
+                    .FirstOrDefaultAsync(ct);
+
                 return Results.Ok(new EstadoImpresionRespuesta(
                     opciones.Transport,
                     opciones.PrinterName,
                     opciones.Columns,
                     new CodePageRespuesta(opciones.CodePage.EscTId, opciones.CodePage.EncodingName),
                     new SaludRespuesta(salud.Estado.ToString(), salud.Detalle, salud.RawFlagsHex),
+                    pendientes,
+                    enProceso,
+                    enviados,
                     servicio.ContarPruebasEnCurso(),
-                    habilitarPruebas));
+                    habilitarPruebas,
+                    ultimo is null ? null : ComandaService.MapearTrabajo(ultimo)));
+            });
+
+        app.MapGet(
+            "/api/impresion/comanda/{id:guid}",
+            async (Guid id, ComedorDbContext db, CancellationToken ct) =>
+            {
+                var comanda = await db.Comandas
+                    .AsNoTracking()
+                    .Include(c => c.TrabajosImpresion)
+                    .SingleOrDefaultAsync(c => c.Id == id, ct);
+
+                if (comanda is null)
+                {
+                    return ApiHttp.Problema(
+                        404,
+                        "Comanda no encontrada",
+                        "No existe una comanda con ese identificador.");
+                }
+
+                var trabajos = comanda.TrabajosImpresion
+                    .OrderByDescending(t => t.FechaCreacion)
+                    .ThenByDescending(t => t.NumeroIntento)
+                    .Select(ComandaService.MapearTrabajo)
+                    .ToArray();
+
+                return Results.Ok(new ImpresionComandaRespuesta(id, trabajos));
+            });
+
+        app.MapPost(
+            "/api/impresion/comanda/{id:guid}/reimprimir",
+            async (Guid id, ComandaService servicio, CancellationToken ct) =>
+            {
+                var respuesta = await servicio.CrearReimpresionAsync(id, ct);
+                if (respuesta is null)
+                {
+                    return ApiHttp.Problema(
+                        404,
+                        "Comanda no encontrada",
+                        "No existe una comanda con ese identificador.");
+                }
+
+                return Results.Accepted($"/api/impresion/comanda/{id}", respuesta);
             });
 
         if (!habilitarPruebas)
@@ -101,35 +167,27 @@ public static class ImpresionEndpoints
             "/api/impresion/prueba",
             async (HttpRequest solicitudHttp, PrintTestService servicio, CancellationToken ct) =>
             {
-                PruebaImpresionSolicitud? solicitud;
-                try
+                var (solicitud, error) = await ApiHttp.LeerJsonAsync<PruebaImpresionSolicitud>(solicitudHttp, ct);
+                if (error is not null)
                 {
-                    solicitud = await solicitudHttp.ReadFromJsonAsync<PruebaImpresionSolicitud>(cancellationToken: ct);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException or BadHttpRequestException)
-                {
-                    return ErrorSolicitud(
-                        "El cuerpo debe ser un objeto JSON con el campo 'tipo'. " +
-                        $"Tipos válidos: {string.Join(", ", TiposPruebaImpresion.Validos)}.");
+                    return error;
                 }
 
                 if (solicitud is null || string.IsNullOrWhiteSpace(solicitud.Tipo))
                 {
-                    return ErrorSolicitud(
-                        "Falta el campo 'tipo'. " +
-                        $"Tipos válidos: {string.Join(", ", TiposPruebaImpresion.Validos)}.");
+                    return ApiHttp.Problema(
+                        400,
+                        "Solicitud inválida",
+                        $"Falta el campo 'tipo'. Tipos válidos: {string.Join(", ", TiposPruebaImpresion.Validos)}.");
                 }
 
                 var tipo = solicitud.Tipo;
                 if (!TiposPruebaImpresion.Validos.Contains(tipo, StringComparer.Ordinal))
                 {
-                    return ErrorSolicitud(
-                        $"El tipo '{tipo}' no es válido. " +
-                        $"Use exactamente uno de: {string.Join(", ", TiposPruebaImpresion.Validos)}.");
+                    return ApiHttp.Problema(
+                        400,
+                        "Solicitud inválida",
+                        $"El tipo '{tipo}' no es válido. Use exactamente uno de: {string.Join(", ", TiposPruebaImpresion.Validos)}.");
                 }
 
                 var resultado = await servicio.EnviarPruebaAsync(tipo, ct);
@@ -171,14 +229,6 @@ public static class ImpresionEndpoints
             });
 
         return app;
-    }
-
-    private static IResult ErrorSolicitud(string detalle)
-    {
-        return Results.Problem(
-            title: "Solicitud inválida",
-            detail: detalle,
-            statusCode: 400);
     }
 
     [SupportedOSPlatform("windows")]
