@@ -1,12 +1,9 @@
 import { api, ErrorApi } from '../api';
 import {
-  actualizarObservacion,
   agregarLinea,
-  calcularSubtotal,
   calcularTotalCentavos,
   cambiarCantidad,
   contarUnidades,
-  quitarLinea,
 } from '../cart';
 import {
   descripcionImpresion,
@@ -92,6 +89,18 @@ export async function renderNuevo(
   let limpiado = false;
   let temporizadorPoll: number | undefined;
 
+  const medirBarraSuperior = (): void => {
+    const barra = document.querySelector<HTMLElement>('.barra-superior');
+    if (!barra) {
+      return;
+    }
+
+    const altura = Math.ceil(barra.getBoundingClientRect().height);
+    if (altura > 0) {
+      document.documentElement.style.setProperty('--alto-barra-superior', `${altura}px`);
+    }
+  };
+
   const detenerPoll = (): void => {
     if (temporizadorPoll !== undefined) {
       window.clearInterval(temporizadorPoll);
@@ -102,7 +111,11 @@ export async function renderNuevo(
   const limpiar = (): void => {
     limpiado = true;
     detenerPoll();
+    window.removeEventListener('resize', medirBarraSuperior);
   };
+
+  window.addEventListener('resize', medirBarraSuperior);
+  medirBarraSuperior();
 
   try {
     const [categorias, productos, plantillas] = await Promise.all([
@@ -248,7 +261,7 @@ export async function renderNuevo(
 
               <label class="campo">
                 <span>Observaciones generales</span>
-                <textarea id="observaciones-generales" maxlength="300" rows="2" placeholder="Opcional">${escapeHtml(estado.observacionesGenerales)}</textarea>
+                <textarea id="observaciones-generales" maxlength="300" rows="2" placeholder="Observaciones generales (opcional)">${escapeHtml(estado.observacionesGenerales)}</textarea>
               </label>
 
               <div class="resumen-total">
@@ -261,22 +274,16 @@ export async function renderNuevo(
               <button type="button" class="boton-primario boton-ancho" id="confirmar-pedido">
                 Confirmar pedido
               </button>
-              <p class="texto-suave pequeno centrado">
+              <p class="texto-suave pequeno centrado nota-orden">
                 El pedido se registra antes de imprimirse. Una vez confirmado no se puede modificar ni cancelar.
               </p>
             </div>
           </aside>
         </div>
-
-        <div class="barra-carrito barra-carrito-movil" id="barra-carrito-movil" hidden>
-          <div>
-            <strong id="resumen-movil-texto">0 artículos</strong>
-            <span id="resumen-movil-total"></span>
-          </div>
-          <button type="button" class="boton-primario" id="ir-a-orden">Ver orden</button>
-        </div>
       </section>
     `;
+
+    medirBarraSuperior();
 
     const nombre = elemento<HTMLInputElement>('#nombre-cliente');
     nombre?.addEventListener('input', () => {
@@ -307,10 +314,6 @@ export async function renderNuevo(
           agregarPlantilla(plantilla);
         }
       });
-    });
-
-    elemento('#ir-a-orden')?.addEventListener('click', () => {
-      elemento<HTMLElement>('#seccion-orden')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
 
     elemento('#confirmar-pedido')?.addEventListener('click', () => {
@@ -356,7 +359,6 @@ export async function renderNuevo(
           <strong>${escapeHtml(producto.nombre)}</strong>
           <small>${escapeHtml(producto.unidad)}</small>
         </span>
-        <span class="producto-fila-precio">${formatearCordobas(producto.precioCentavos)}</span>
         <span class="producto-fila-cantidad" data-cantidad-producto="${producto.id}" aria-live="polite"></span>
         <span class="producto-fila-agregar" aria-hidden="true">+</span>
       </button>
@@ -410,7 +412,6 @@ export async function renderNuevo(
     actualizarCantidadesProductos();
     actualizarClienteOrden();
     actualizarOrden();
-    actualizarResumenMovil();
   }
 
   function actualizarCantidadesProductos(): void {
@@ -459,29 +460,14 @@ export async function renderNuevo(
 
     if (hayLineas) {
       lineasContenedor.innerHTML = estado.lineas.map((linea, indice) => `
-        <article class="linea-revision">
-          <div class="linea-cabecera">
-            <strong>${escapeHtml(linea.nombre)}</strong>
-            <span>${formatearCordobas(linea.precioCentavos)} c/u</span>
+        <div class="orden-item">
+          <span class="orden-item-nombre">${escapeHtml(linea.nombre)}</span>
+          <div class="control-cantidad">
+            <button type="button" class="boton-cantidad" data-orden-accion="menos" data-indice="${indice}" aria-label="Quitar uno de ${escapeHtml(linea.nombre)}">−</button>
+            <span aria-label="Cantidad">${linea.cantidad}</span>
+            <button type="button" class="boton-cantidad" data-orden-accion="mas" data-indice="${indice}" aria-label="Agregar uno de ${escapeHtml(linea.nombre)}">+</button>
           </div>
-          <div class="linea-controles">
-            <div class="control-cantidad">
-              <button type="button" class="boton-cantidad" data-orden-accion="menos" data-indice="${indice}" aria-label="Quitar uno">−</button>
-              <span>${linea.cantidad}</span>
-              <button type="button" class="boton-cantidad" data-orden-accion="mas" data-indice="${indice}" aria-label="Agregar uno">+</button>
-            </div>
-            <strong>${formatearCordobas(calcularSubtotal(linea))}</strong>
-            <button type="button" class="boton-texto" data-orden-accion="quitar" data-indice="${indice}">Quitar</button>
-          </div>
-          <input
-            type="text"
-            class="entrada-observacion"
-            maxlength="200"
-            placeholder="Observación de esta línea (opcional)"
-            value="${escapeHtml(linea.observaciones)}"
-            data-orden-obs="${indice}"
-          />
-        </article>
+        </div>
       `).join('');
 
       lineasContenedor.querySelectorAll<HTMLButtonElement>('[data-orden-accion]').forEach((control) => {
@@ -492,23 +478,10 @@ export async function renderNuevo(
             estado.lineas = cambiarCantidad(estado.lineas, indice, 1);
           } else if (accion === 'menos') {
             estado.lineas = cambiarCantidad(estado.lineas, indice, -1);
-          } else if (accion === 'quitar') {
-            estado.lineas = quitarLinea(estado.lineas, indice);
           }
 
           guardarSiAplica();
           actualizarTodo();
-        });
-      });
-
-      lineasContenedor.querySelectorAll<HTMLInputElement>('[data-orden-obs]').forEach((entrada) => {
-        entrada.addEventListener('input', () => {
-          estado.lineas = actualizarObservacion(
-            estado.lineas,
-            Number(entrada.dataset.ordenObs),
-            entrada.value,
-          );
-          guardarSiAplica();
         });
       });
     } else {
@@ -525,25 +498,6 @@ export async function renderNuevo(
     }
 
     actualizarMensajeError();
-  }
-
-  function actualizarResumenMovil(): void {
-    const barra = elemento<HTMLElement>('#barra-carrito-movil');
-    const texto = elemento<HTMLElement>('#resumen-movil-texto');
-    const total = elemento<HTMLElement>('#resumen-movil-total');
-    if (!barra || !texto || !total) {
-      return;
-    }
-
-    const hayLineas = estado.lineas.length > 0;
-    barra.hidden = !hayLineas;
-    if (!hayLineas) {
-      return;
-    }
-
-    const unidades = contarUnidades(estado.lineas);
-    texto.textContent = `${unidades} artículo${unidades === 1 ? '' : 's'}`;
-    total.textContent = formatearCordobas(calcularTotalCentavos(estado.lineas));
   }
 
   function actualizarMensajeError(): void {

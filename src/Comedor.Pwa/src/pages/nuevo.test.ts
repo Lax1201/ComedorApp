@@ -103,6 +103,7 @@ describe('pantalla unificada de nuevo pedido', () => {
       await esperar(() => contenedor.querySelector('.producto-fila') !== null);
       expect(contenedor.querySelector('#nombre-cliente')).not.toBeNull();
       expect(contenedor.querySelector('.fila-chips')).not.toBeNull();
+      expect(contenedor.querySelector('.producto-fila-precio')).toBeNull();
       expect(contenedor.querySelector('#orden-vacia')?.hasAttribute('hidden')).toBe(false);
 
       const nombre = contenedor.querySelector<HTMLInputElement>('#nombre-cliente')!;
@@ -110,12 +111,14 @@ describe('pantalla unificada de nuevo pedido', () => {
       nombre.dispatchEvent(new Event('input', { bubbles: true }));
 
       contenedor.querySelector<HTMLButtonElement>('.producto-fila')!.click();
-      await esperar(() => contenedor.querySelectorAll('.linea-revision').length === 1);
+      await esperar(() => contenedor.querySelectorAll('.orden-item').length === 1);
 
       expect(nombre.value).toBe('Ana');
       expect(contenedor.querySelector('#orden-campos')?.hasAttribute('hidden')).toBe(false);
       expect(contenedor.querySelector('#orden-vacia')?.hasAttribute('hidden')).toBe(true);
-      expect(contenedor.querySelector('#barra-carrito-movil')?.hasAttribute('hidden')).toBe(false);
+      const itemOrden = contenedor.querySelector('.orden-item');
+      expect(itemOrden?.textContent).toContain('Café');
+      expect(itemOrden?.textContent).not.toContain('C$');
       expect(contenedor.textContent).toContain('C$ 15.00');
 
       contenedor.querySelector<HTMLButtonElement>('#confirmar-pedido')!.click();
