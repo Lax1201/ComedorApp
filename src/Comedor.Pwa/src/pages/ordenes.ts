@@ -1,16 +1,510 @@
+import { api, ErrorApi } from '../api';
+import {
+  badgeImpresion,
+  badgePago,
+  escapeHtml,
+  mostrarCargando,
+  toast,
+} from '../ui';
+import {
+  descripcionImpresion,
+  etiquetaTipo,
+  etiquetaTrabajoImpresion,
+  formatearCordobas,
+  formatearFechaHora,
+  formatearFechaOperativa,
+  textoAdvertenciaReimpresion,
+} from '../format';
+import type { ComandaDetalle, EstadoPago, ListaComandas } from '../models';
 import type { Ruta } from '../router';
+
+interface FiltrosOrdenes {
+  fecha: string;
+  estadoPago: '' | EstadoPago;
+  q: string;
+  pagina: number;
+}
+
+function fechaLocalHoy(): string {
+  const fecha = new Date();
+  const anio = fecha.getFullYear();
+  const mes = String(fecha.getMonth() + 1).padStart(2, '0');
+  const dia = String(fecha.getDate()).padStart(2, '0');
+  return `${anio}-${mes}-${dia}`;
+}
+
+function trabajoEnCurso(comanda: ComandaDetalle): boolean {
+  return comanda.trabajos.some((trabajo) =>
+    trabajo.estado === 'PENDIENTE' || trabajo.estado === 'EN_PROCESO' || trabajo.estado === 'ENVIADO',
+  );
+}
+
+function tarjetaComanda(comanda: ComandaDetalle['resumen']): string {
+  return `
+    <a class="tarjeta-orden" href="#/ordenes/${encodeURIComponent(comanda.id)}">
+      <div class="orden-cabecera">
+        <strong>#${String(comanda.numeroDiario).padStart(3, '0')} · ${escapeHtml(comanda.nombreCliente)}</strong>
+        ${badgePago(comanda.estadoPago)}
+      </div>
+      <p class="texto-suave pequeno">${escapeHtml(etiquetaTipo(comanda.tipoPedido))} · ${formatearFechaHora(comanda.fechaCreacion)}</p>
+      <div class="orden-pie">
+        <span class="total-orden">${formatearCordobas(comanda.totalCentavos)}</span>
+        ${badgeImpresion(comanda.estadoImpresion)}
+      </div>
+    </a>
+  `;
+}
 
 export async function renderOrdenes(
   contenedor: HTMLElement,
-  _ruta: Extract<Ruta, { nombre: 'ordenes' }>,
+  ruta: Extract<Ruta, { nombre: 'ordenes' }>,
 ): Promise<() => void> {
-  contenedor.innerHTML = `
-    <section class="pagina-simple">
-      <a class="boton-volver" href="#/" aria-label="Volver">←</a>
-      <h1>Órdenes</h1>
-      <p class="texto-suave">La consulta de órdenes estará disponible en la siguiente entrega de esta fase.</p>
-    </section>
-  `;
+  if (ruta.id) {
+    return renderDetalle(contenedor, ruta.id);
+  }
 
-  return () => {};
+  return renderLista(contenedor);
+}
+
+async function renderLista(contenedor: HTMLElement): Promise<() => void> {
+  mostrarCargando(contenedor, 'Cargando órdenes…');
+  document.title = 'Órdenes — Comedor';
+
+  let fechaHoy = fechaLocalHoy();
+  try {
+    const salud = await api.salud();
+    fechaHoy = salud.fechaOperativa;
+  } catch {
+    // Se usa la fecha local como respaldo.
+  }
+
+  const filtros: FiltrosOrdenes = {
+    fecha: fechaHoy,
+    estadoPago: '',
+    q: '',
+    pagina: 1,
+  };
+
+  let limpiado = false;
+  let cargando = false;
+
+  const cargar = async (): Promise<void> => {
+    if (limpiado) {
+      return;
+    }
+
+    cargando = true;
+    render();
+
+    try {
+      const lista = await api.comandas({
+        fecha: filtros.q ? undefined : filtros.fecha,
+        estadoPago: filtros.estadoPago || undefined,
+        q: filtros.q || undefined,
+        pagina: filtros.pagina,
+      });
+
+      if (limpiado) {
+        return;
+      }
+
+      cargando = false;
+      renderListaConDatos(lista);
+    } catch (excepcion) {
+      if (limpiado) {
+        return;
+      }
+
+      cargando = false;
+      const mensaje = excepcion instanceof ErrorApi
+        ? excepcion.message
+        : 'No se pudieron cargar las órdenes.';
+      contenedor.innerHTML = `
+        <section class="pagina-simple">
+          <a class="boton-volver" href="#/ordenes" aria-label="Recargar">←</a>
+          <h1>Órdenes</h1>
+          <div class="mensaje-error">
+            <strong>${escapeHtml(mensaje)}</strong>
+            ${excepcion instanceof ErrorApi && excepcion.detalle ? `<p>${escapeHtml(excepcion.detalle)}</p>` : ''}
+            <button type="button" class="boton-primario" id="reintentar-ordenes">Reintentar</button>
+          </div>
+        </section>
+      `;
+      contenedor.querySelector('#reintentar-ordenes')?.addEventListener('click', () => {
+        void cargar();
+      });
+    }
+  };
+
+  function render(): void {
+    if (limpiado) {
+      return;
+    }
+
+    contenedor.innerHTML = `
+      <section class="pagina-ordenes">
+        <div class="barra-pagina">
+          <a class="boton-volver" href="#/" aria-label="Volver al inicio">←</a>
+          <div>
+            <p class="etiqueta-superior">Historial</p>
+            <h1>Órdenes</h1>
+          </div>
+        </div>
+
+        <div class="barra-filtros">
+          <label class="grupo-filtro">
+            <span>Fecha operativa</span>
+            <input type="date" id="filtro-fecha" value="${escapeHtml(filtros.fecha)}" />
+          </label>
+          <label class="grupo-filtro">
+            <span>Pago</span>
+            <select id="filtro-pago">
+              <option value="">Todos</option>
+              <option value="SIN_PAGAR" ${filtros.estadoPago === 'SIN_PAGAR' ? 'selected' : ''}>Sin pagar</option>
+              <option value="PAGADA" ${filtros.estadoPago === 'PAGADA' ? 'selected' : ''}>Pagadas</option>
+            </select>
+          </label>
+          <label class="grupo-filtro grupo-busqueda">
+            <span>Buscar por número o nombre</span>
+            <div class="fila-busqueda">
+              <input type="search" id="filtro-q" maxlength="80" placeholder="Ej. 12 o Peña" value="${escapeHtml(filtros.q)}" />
+              <button type="button" class="boton-primario" id="buscar">Buscar</button>
+            </div>
+          </label>
+          <div class="fila-botones">
+            <button type="button" class="boton-secundario" id="hoy">Hoy</button>
+            <button type="button" class="boton-secundario" id="actualizar">Actualizar</button>
+          </div>
+        </div>
+
+        ${filtros.q ? '<p class="texto-suave pequeno">La búsqueda por número o nombre revisa todas las fechas.</p>' : ''}
+        <div id="resultado-ordenes">
+          <p class="cargando">${cargando ? 'Buscando…' : 'Cargando…'}</p>
+        </div>
+      </section>
+    `;
+
+    conectarFiltros();
+    if (!cargando) {
+      contenedor.querySelector('#resultado-ordenes')!.innerHTML = '<p class="cargando">Cargando…</p>';
+    }
+  }
+
+  function renderListaConDatos(lista: ListaComandas): void {
+    const resultado = contenedor.querySelector<HTMLElement>('#resultado-ordenes');
+    if (!resultado) {
+      return;
+    }
+
+    if (lista.items.length === 0) {
+      resultado.innerHTML = `
+        <div class="vacio">
+          <strong>No hay órdenes para mostrar.</strong>
+          <p>Registre un pedido o cambie los filtros.</p>
+          <a class="boton-primario" href="#/nuevo?tipo=PARA_AQUI">Registrar pedido</a>
+        </div>
+      `;
+      return;
+    }
+
+    const totalPaginas = Math.max(1, Math.ceil(lista.total / lista.tamanoPagina));
+    resultado.innerHTML = `
+      <div class="lista-ordenes">
+        ${lista.items.map(tarjetaComanda).join('')}
+      </div>
+      <div class="paginacion">
+        <button type="button" class="boton-secundario" id="pagina-anterior" ${filtros.pagina <= 1 ? 'disabled' : ''}>Anterior</button>
+        <span>Página ${lista.pagina} de ${totalPaginas} · ${lista.total} orden(es)</span>
+        <button type="button" class="boton-secundario" id="pagina-siguiente" ${filtros.pagina >= totalPaginas ? 'disabled' : ''}>Siguiente</button>
+      </div>
+    `;
+
+    resultado.querySelector('#pagina-anterior')?.addEventListener('click', () => {
+      filtros.pagina = Math.max(1, filtros.pagina - 1);
+      void cargar();
+    });
+    resultado.querySelector('#pagina-siguiente')?.addEventListener('click', () => {
+      filtros.pagina += 1;
+      void cargar();
+    });
+  }
+
+  function conectarFiltros(): void {
+    const entradaFecha = contenedor.querySelector<HTMLInputElement>('#filtro-fecha');
+    const selectorPago = contenedor.querySelector<HTMLSelectElement>('#filtro-pago');
+    const entradaQ = contenedor.querySelector<HTMLInputElement>('#filtro-q');
+
+    entradaFecha?.addEventListener('change', () => {
+      filtros.fecha = entradaFecha.value || fechaHoy;
+      filtros.pagina = 1;
+      if (filtros.q) {
+        filtros.q = '';
+      }
+      void cargar();
+    });
+
+    selectorPago?.addEventListener('change', () => {
+      filtros.estadoPago = selectorPago.value as FiltrosOrdenes['estadoPago'];
+      filtros.pagina = 1;
+      void cargar();
+    });
+
+    const buscar = (): void => {
+      const valor = entradaQ?.value.trim() ?? '';
+      filtros.q = valor;
+      filtros.pagina = 1;
+      if (valor) {
+        filtros.fecha = '';
+      } else {
+        filtros.fecha = fechaHoy;
+      }
+      void cargar();
+    };
+
+    contenedor.querySelector('#buscar')?.addEventListener('click', buscar);
+    entradaQ?.addEventListener('keydown', (evento) => {
+      if (evento.key === 'Enter') {
+        evento.preventDefault();
+        buscar();
+      }
+    });
+
+    contenedor.querySelector('#hoy')?.addEventListener('click', () => {
+      filtros.fecha = fechaHoy;
+      filtros.q = '';
+      filtros.estadoPago = '';
+      filtros.pagina = 1;
+      void cargar();
+    });
+
+    contenedor.querySelector('#actualizar')?.addEventListener('click', () => {
+      void cargar();
+    });
+  }
+
+  await cargar();
+  return () => {
+    limpiado = true;
+  };
+}
+
+async function renderDetalle(contenedor: HTMLElement, id: string): Promise<() => void> {
+  mostrarCargando(contenedor, 'Cargando comanda…');
+  document.title = 'Comanda — Comedor';
+
+  let limpiado = false;
+  let temporizador: number | undefined;
+  let inicioPoll = 0;
+  let comanda: ComandaDetalle | null = null;
+
+  const detenerPoll = (): void => {
+    if (temporizador !== undefined) {
+      window.clearInterval(temporizador);
+      temporizador = undefined;
+    }
+  };
+
+  const cargar = async (silencioso = false): Promise<void> => {
+    if (!silencioso) {
+      mostrarCargando(contenedor, 'Cargando comanda…');
+    }
+
+    try {
+      const detalle = await api.comanda(id);
+      if (limpiado) {
+        return;
+      }
+
+      comanda = detalle;
+      render();
+      ajustarPoll();
+    } catch (excepcion) {
+      if (limpiado) {
+        return;
+      }
+
+      const mensaje = excepcion instanceof ErrorApi ? excepcion.message : 'No se pudo cargar la comanda.';
+      contenedor.innerHTML = `
+        <section class="pagina-simple">
+          <a class="boton-volver" href="#/ordenes" aria-label="Volver">←</a>
+          <h1>Comanda</h1>
+          <div class="mensaje-error">
+            <strong>${escapeHtml(mensaje)}</strong>
+            ${excepcion instanceof ErrorApi && excepcion.detalle ? `<p>${escapeHtml(excepcion.detalle)}</p>` : ''}
+            <a class="boton-secundario" href="#/ordenes">Volver a órdenes</a>
+          </div>
+        </section>
+      `;
+    }
+  };
+
+  function ajustarPoll(): void {
+    if (!comanda) {
+      return;
+    }
+
+    if (!trabajoEnCurso(comanda)) {
+      detenerPoll();
+      return;
+    }
+
+    if (temporizador !== undefined) {
+      return;
+    }
+
+    inicioPoll = Date.now();
+    temporizador = window.setInterval(() => {
+      if (Date.now() - inicioPoll > 60000) {
+        detenerPoll();
+        return;
+      }
+
+      void cargar(true);
+    }, 2000);
+  }
+
+  function render(): void {
+    if (!comanda || limpiado) {
+      return;
+    }
+
+    const resumen = comanda.resumen;
+    const enCurso = trabajoEnCurso(comanda);
+    const lineas = comanda.lineas.map((linea) => `
+      <div class="linea-orden">
+        <div>
+          <strong>${linea.cantidad} × ${escapeHtml(linea.nombreProducto)}</strong>
+          ${linea.observaciones ? `<p class="texto-suave pequeno">${escapeHtml(linea.observaciones)}</p>` : ''}
+        </div>
+        <span>${formatearCordobas(linea.subtotalCentavos)}</span>
+      </div>
+    `).join('');
+
+    const trabajos = comanda.trabajos.length === 0
+      ? '<p class="texto-suave">Sin trabajos de impresión registrados.</p>'
+      : comanda.trabajos.map((trabajo) => `
+          <article class="trabajo">
+            <div class="orden-cabecera">
+              <strong>${escapeHtml(etiquetaTrabajoImpresion(trabajo.tipoImpresion))} · intento ${trabajo.numeroIntento}</strong>
+              ${badgeImpresion(trabajo.estado)}
+            </div>
+            <p class="texto-suave pequeno">
+              Creado: ${formatearFechaHora(trabajo.fechaCreacion)}
+              ${trabajo.fechaEnvio ? ` · Enviado: ${formatearFechaHora(trabajo.fechaEnvio)}` : ''}
+              ${trabajo.fechaResultado ? ` · Resultado: ${formatearFechaHora(trabajo.fechaResultado)}` : ''}
+            </p>
+            ${trabajo.idTransporte ? `<p class="texto-suave pequeno">Trabajo del spooler: ${escapeHtml(trabajo.idTransporte)}</p>` : ''}
+            ${trabajo.mensajeError ? `<p class="texto-error">${escapeHtml(trabajo.mensajeError)}</p>` : ''}
+          </article>
+        `).join('');
+
+    contenedor.innerHTML = `
+      <section class="detalle-orden">
+        <div class="barra-pagina">
+          <a class="boton-volver" href="#/ordenes" aria-label="Volver">←</a>
+          <div>
+            <p class="etiqueta-superior">${escapeHtml(etiquetaTipo(resumen.tipoPedido))}</p>
+            <h1>Comanda ${String(resumen.numeroDiario).padStart(3, '0')}</h1>
+          </div>
+        </div>
+
+        <div class="ficha-orden">
+          <div class="fila-estado">
+            <span>Cliente</span>
+            <strong>${escapeHtml(resumen.nombreCliente)}</strong>
+          </div>
+          <div class="fila-estado">
+            <span>Fecha operativa</span>
+            <strong>${formatearFechaOperativa(resumen.fechaOperativa)}</strong>
+          </div>
+          <div class="fila-estado">
+            <span>Registrada</span>
+            <strong>${formatearFechaHora(resumen.fechaCreacion)}</strong>
+          </div>
+          <div class="fila-estado">
+            <span>Pago</span>
+            <span class="fila-badges">${badgePago(resumen.estadoPago)}${resumen.fechaPago ? `<small class="texto-suave">${formatearFechaHora(resumen.fechaPago)}</small>` : ''}</span>
+          </div>
+          <div class="fila-estado">
+            <span>Impresión</span>
+            ${badgeImpresion(resumen.estadoImpresion)}
+          </div>
+          <p class="texto-suave pequeno">${escapeHtml(descripcionImpresion(resumen.estadoImpresion))}</p>
+          <div class="fila-estado total-detalle">
+            <span>Total</span>
+            <strong>${formatearCordobas(resumen.totalCentavos)}</strong>
+          </div>
+        </div>
+
+        <section class="bloque">
+          <h2>Productos</h2>
+          <div class="lineas-orden">${lineas}</div>
+        </section>
+
+        <section class="bloque">
+          <h2>Trabajos de impresión</h2>
+          <div class="trabajos">${trabajos}</div>
+        </section>
+
+        <div class="acciones-orden">
+          ${resumen.estadoPago === 'SIN_PAGAR'
+            ? '<button type="button" class="boton-primario" id="marcar-pagada">Marcar como PAGADA</button>'
+            : '<p class="texto-suave pequeno">La comanda ya está pagada. Esta acción no se puede deshacer.</p>'}
+          <button type="button" class="boton-secundario" id="reimprimir" ${enCurso ? 'disabled' : ''}>
+            ${enCurso ? 'Impresión en curso…' : 'Reimprimir'}
+          </button>
+          ${enCurso ? '<p class="texto-suave pequeno">Espere a que termine la impresión actual antes de reimprimir.</p>' : ''}
+        </div>
+      </section>
+    `;
+
+    contenedor.querySelector('#marcar-pagada')?.addEventListener('click', () => {
+      const confirmado = window.confirm(`¿Marcar la comanda ${resumen.numeroDiario} como PAGADA?`);
+      if (!confirmado) {
+        return;
+      }
+
+      void marcarPagada();
+    });
+
+    contenedor.querySelector('#reimprimir')?.addEventListener('click', () => {
+      const confirmado = window.confirm(textoAdvertenciaReimpresion(resumen.estadoImpresion));
+      if (!confirmado) {
+        return;
+      }
+
+      void reimprimir();
+    });
+  }
+
+  async function marcarPagada(): Promise<void> {
+    try {
+      const detalle = await api.marcarPagada(id);
+      if (limpiado) {
+        return;
+      }
+
+      comanda = detalle;
+      render();
+      toast('Comanda marcada como PAGADA.');
+    } catch (excepcion) {
+      toast(excepcion instanceof ErrorApi ? excepcion.message : 'No se pudo marcar como pagada.', 'error');
+    }
+  }
+
+  async function reimprimir(): Promise<void> {
+    try {
+      const respuesta = await api.reimprimir(id);
+      toast(`Reimpresión en cola (intento ${respuesta.numeroIntento ?? 'nuevo'}).`);
+      await cargar(true);
+    } catch (excepcion) {
+      toast(excepcion instanceof ErrorApi ? excepcion.message : 'No se pudo solicitar la reimpresión.', 'error');
+    }
+  }
+
+  await cargar();
+  return () => {
+    limpiado = true;
+    detenerPoll();
+  };
 }

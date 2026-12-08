@@ -99,3 +99,32 @@ export function etiquetaPago(estado: EstadoPago | string): string {
 export function etiquetaTipo(tipo: TipoPedido | string): string {
   return ETIQUETAS_TIPO[tipo as TipoPedido] ?? String(tipo);
 }
+
+export function textoAdvertenciaReimpresion(estado: EstadoImpresion | string): string {
+  if (estado === 'RESULTADO_INCIERTO') {
+    return 'Puede que ya se haya impreso. ¿Reimprimir de todas formas? Revise el ticket físico antes de aceptar.';
+  }
+
+  if (estado === 'VERIFICADO') {
+    return 'Esta comanda ya figura impresa sin errores detectables. Se creará una reimpresión identificada. ¿Continuar?';
+  }
+
+  if (estado === 'ERROR') {
+    return 'La impresión anterior no se confirmó. Se creará una reimpresión identificada. ¿Continuar?';
+  }
+
+  return 'Se enviará una reimpresión identificada a la impresora. ¿Continuar?';
+}
+
+export function etiquetaTrabajoImpresion(tipo: string): string {
+  switch (tipo) {
+    case 'ORIGINAL':
+      return 'Original';
+    case 'REIMPRESION':
+      return 'Reimpresión';
+    case 'REPORTE_DIARIO':
+      return 'Reporte diario';
+    default:
+      return tipo;
+  }
+}

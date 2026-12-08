@@ -6,8 +6,10 @@ import {
   etiquetaImpresion,
   etiquetaPago,
   etiquetaTipo,
+  etiquetaTrabajoImpresion,
   formatearCordobas,
   formatearFechaOperativa,
+  textoAdvertenciaReimpresion,
 } from './format';
 
 describe('formato', () => {
@@ -39,5 +41,12 @@ describe('formato', () => {
     expect(estadoImpresionFinal('RESULTADO_INCIERTO')).toBe(true);
     expect(estadoImpresionFinal('ENVIADO')).toBe(false);
     expect(claseImpresion('RESULTADO_INCIERTO')).toBe('estado-incierto');
+  });
+
+  it('advierte antes de reimprimir un resultado incierto', () => {
+    const aviso = textoAdvertenciaReimpresion('RESULTADO_INCIERTO');
+    expect(aviso).toContain('Puede que ya se haya impreso');
+    expect(textoAdvertenciaReimpresion('VERIFICADO')).toContain('reimpresión identificada');
+    expect(etiquetaTrabajoImpresion('REIMPRESION')).toBe('Reimpresión');
   });
 });
