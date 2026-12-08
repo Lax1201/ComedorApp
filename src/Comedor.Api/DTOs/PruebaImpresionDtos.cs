@@ -1,6 +1,11 @@
 namespace Comedor.Api.DTOs;
 
-public sealed record SaludGeneralRespuesta(bool Ok, string Version, DateTimeOffset Hora);
+public sealed record SaludGeneralRespuesta(
+    bool Ok,
+    string Version,
+    DateTimeOffset Hora,
+    string FechaOperativa,
+    string Tienda);
 
 public sealed record PruebaImpresionSolicitud(string? Tipo);
 

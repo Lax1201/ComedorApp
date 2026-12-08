@@ -1,5 +1,7 @@
 using System.Reflection;
 using Comedor.Api.DTOs;
+using Comedor.Api.Services;
+using Comedor.Printing;
 
 namespace Comedor.Api.Endpoints;
 
@@ -17,7 +19,12 @@ public static class SaludEndpoints
 
         app.MapGet(
             "/api/salud",
-            () => Results.Ok(new SaludGeneralRespuesta(true, version, DateTimeOffset.Now)));
+            (RelojComedor reloj, PrintingOptions impresion) => Results.Ok(new SaludGeneralRespuesta(
+                true,
+                version,
+                DateTimeOffset.Now,
+                reloj.FechaOperativaActual(),
+                impresion.StoreName)));
 
         return app;
     }

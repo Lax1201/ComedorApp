@@ -194,10 +194,33 @@ if (opcionesHttps.Enabled)
         opcionesHttps.HttpLocalPort);
 }
 
+var rutaIndex = Path.Combine(
+    app.Environment.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot"),
+    "index.html");
+var hayPwa = File.Exists(rutaIndex);
+
+if (hayPwa)
+{
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+}
+
 app.MapSalud();
 app.MapCatalogoEndpoints();
 app.MapComandasEndpoints();
 app.MapImpresionEndpoints(app.Configuration.GetValue<bool>("Printing:EnableTestEndpoints"));
+
+app.Map(
+    "/api/{**resto}",
+    () => Results.Problem(
+        title: "Recurso no encontrado",
+        detail: "La ruta de la API no existe.",
+        statusCode: 404));
+
+if (hayPwa)
+{
+    app.MapFallbackToFile("index.html");
+}
 
 app.Run();
 

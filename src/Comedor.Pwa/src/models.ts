@@ -1,0 +1,171 @@
+export type TipoPedido = 'PARA_AQUI' | 'PARA_LLEVAR';
+export type EstadoPago = 'SIN_PAGAR' | 'PAGADA';
+export type EstadoImpresion =
+  | 'PENDIENTE'
+  | 'EN_PROCESO'
+  | 'ENVIADO'
+  | 'VERIFICADO'
+  | 'ERROR'
+  | 'RESULTADO_INCIERTO';
+
+export interface SaludGeneral {
+  ok: boolean;
+  version: string;
+  hora: string;
+  fechaOperativa: string;
+  tienda: string;
+}
+
+export interface Categoria {
+  id: number;
+  nombre: string;
+  orden: number;
+  activa: boolean;
+}
+
+export interface Producto {
+  id: number;
+  categoriaId: number;
+  categoriaNombre: string;
+  nombre: string;
+  unidad: string;
+  precioCentavos: number;
+  activo: boolean;
+  orden: number;
+}
+
+export interface ComponentePlantilla {
+  productoId: number;
+  nombreProducto: string;
+  precioCentavos: number;
+  cantidad: number;
+}
+
+export interface Plantilla {
+  id: number;
+  nombre: string;
+  activa: boolean;
+  orden: number;
+  precioTotalCentavos: number;
+  componentes: ComponentePlantilla[];
+}
+
+export interface LineaCarrito {
+  productoId: number;
+  nombre: string;
+  precioCentavos: number;
+  cantidad: number;
+  observaciones: string;
+}
+
+export interface Borrador {
+  tipo: TipoPedido;
+  nombreCliente: string;
+  lineas: LineaCarrito[];
+  observacionesGenerales: string;
+  claveIdempotencia: string;
+  actualizadoEn: string;
+}
+
+export interface ComandaResumen {
+  id: string;
+  fechaOperativa: string;
+  numeroDiario: number;
+  tipoPedido: TipoPedido;
+  nombreCliente: string;
+  totalCentavos: number;
+  estadoPago: EstadoPago;
+  estadoImpresion: EstadoImpresion;
+  fechaCreacion: string;
+  fechaPago: string | null;
+  reutilizada?: boolean;
+}
+
+export interface LineaComanda {
+  id: number;
+  productoId: number;
+  nombreProducto: string;
+  cantidad: number;
+  precioUnitarioCentavos: number;
+  subtotalCentavos: number;
+  observaciones: string | null;
+}
+
+export interface TrabajoImpresion {
+  id: string;
+  numeroIntento: number;
+  tipoImpresion: 'ORIGINAL' | 'REIMPRESION' | 'REPORTE_DIARIO';
+  estado: EstadoImpresion;
+  fechaCreacion: string;
+  fechaEnvio: string | null;
+  fechaResultado: string | null;
+  idTransporte: string | null;
+  mensajeError: string | null;
+  fechaReporte: string | null;
+}
+
+export interface ComandaDetalle {
+  resumen: ComandaResumen;
+  lineas: LineaComanda[];
+  trabajos: TrabajoImpresion[];
+}
+
+export interface ListaComandas {
+  pagina: number;
+  tamanoPagina: number;
+  total: number;
+  items: ComandaResumen[];
+}
+
+export interface RespuestaSaludImpresora {
+  estado: string;
+  detalle: string;
+  flagsCrudos: string;
+}
+
+export interface EstadoImpresionRespuesta {
+  transporte: string;
+  impresora: string;
+  columnas: number;
+  codePage: { escTId: number; encodingName: string };
+  salud: RespuestaSaludImpresora;
+  colaPendiente: number;
+  colaEnProceso: number;
+  colaEnviada: number;
+  pruebasEnCurso: number;
+  pruebasHabilitadas: boolean;
+  ultimoTrabajo: TrabajoImpresion | null;
+}
+
+export interface LineaReporte {
+  productoId: number;
+  nombreProducto: string;
+  precioUnitarioCentavos: number;
+  cantidad: number;
+  subtotalCentavos: number;
+}
+
+export interface ReporteDiario {
+  fechaOperativa: string;
+  cantidadOrdenes: number;
+  totalCentavos: number;
+  productos: LineaReporte[];
+}
+
+export interface ProblemaDetalle {
+  title?: string;
+  detail?: string;
+  status?: number;
+}
+
+export interface EntradaTrabajoImpresion {
+  idTrabajo: string;
+  numeroIntento?: number;
+  estado: string;
+}
+
+export interface RespuestaReporteImpresion {
+  idTrabajo: string;
+  estado: string;
+  fechaOperativa: string;
+}

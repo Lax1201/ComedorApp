@@ -480,3 +480,8 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# PWA
+src/Comedor.Pwa/dist/
+src/Comedor.Pwa/dev-dist/
+src/Comedor.Pwa/.vite/
