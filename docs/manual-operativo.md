@@ -131,6 +131,7 @@ Get-Printer -Name "AON PR-200" | Format-List Name, PrinterStatus, JobCount
 - Total vendido.
 - Cantidad de órdenes.
 - Por producto: cantidad, precio unitario histórico y subtotal.
+- Incluye todas las comandas de la fecha, pagadas o no; el estado de pago se consulta en Órdenes.
 - Si un producto cambió de precio durante el día, pueden aparecer dos líneas con precios
   distintos; es correcto porque los precios históricos no se mezclan.
 

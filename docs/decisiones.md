@@ -401,6 +401,8 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
   implementación).
 - El reporte agrupa por producto **y precio unitario histórico**; si el precio cambió en el día
   pueden aparecer dos líneas. Es la forma de no falsear subtotales históricos.
+- El reporte y los indicadores de ventas incluyen **todas las comandas de la fecha**, pagadas o
+  no. El estado de pago se consulta por separado en Órdenes; no se filtra el reporte por pago.
 - La prueba de impresión administrativa no crea un `TrabajoImpresion` persistente; usa el
   servicio de pruebas de la Fase 1 y vive en memoria. La cola de comandas/reportes sí es
   persistente.
