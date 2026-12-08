@@ -100,10 +100,18 @@ export async function renderNuevo(
     }
   };
 
+  let observadorBarra: ResizeObserver | undefined;
+  const barraSuperior = document.querySelector<HTMLElement>('.barra-superior');
+  if (barraSuperior && typeof ResizeObserver !== 'undefined') {
+    observadorBarra = new ResizeObserver(() => medirBarraSuperior());
+    observadorBarra.observe(barraSuperior);
+  }
+
   const limpiar = (): void => {
     limpiado = true;
     detenerPoll();
     window.removeEventListener('resize', medirBarraSuperior);
+    observadorBarra?.disconnect();
   };
 
   window.addEventListener('resize', medirBarraSuperior);
