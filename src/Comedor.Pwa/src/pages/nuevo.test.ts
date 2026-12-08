@@ -104,7 +104,9 @@ describe('pantalla unificada de nuevo pedido', () => {
       expect(contenedor.querySelector('#nombre-cliente')).not.toBeNull();
       expect(contenedor.querySelector('.fila-chips')).not.toBeNull();
       expect(contenedor.querySelector('.producto-fila-precio')).toBeNull();
-      expect(contenedor.querySelector('#orden-vacia')?.hasAttribute('hidden')).toBe(false);
+      expect(contenedor.querySelector('#observaciones-generales')).toBeNull();
+      expect(contenedor.querySelector('#orden-lineas .orden-vacia')).not.toBeNull();
+      expect(contenedor.querySelector<HTMLButtonElement>('#confirmar-pedido')?.disabled).toBe(true);
 
       const nombre = contenedor.querySelector<HTMLInputElement>('#nombre-cliente')!;
       nombre.value = 'Ana';
@@ -114,8 +116,8 @@ describe('pantalla unificada de nuevo pedido', () => {
       await esperar(() => contenedor.querySelectorAll('.orden-item').length === 1);
 
       expect(nombre.value).toBe('Ana');
-      expect(contenedor.querySelector('#orden-campos')?.hasAttribute('hidden')).toBe(false);
-      expect(contenedor.querySelector('#orden-vacia')?.hasAttribute('hidden')).toBe(true);
+      expect(contenedor.querySelector('#orden-lineas .orden-vacia')).toBeNull();
+      expect(contenedor.querySelector<HTMLButtonElement>('#confirmar-pedido')?.disabled).toBe(false);
       const itemOrden = contenedor.querySelector('.orden-item');
       expect(itemOrden?.textContent).toContain('Café');
       expect(itemOrden?.textContent).not.toContain('C$');
@@ -129,6 +131,7 @@ describe('pantalla unificada de nuevo pedido', () => {
       expect(cabeceras.get('Idempotency-Key')).toBeTruthy();
       const cuerpo = JSON.parse(String(solicitudCreacion!.body));
       expect(cuerpo.nombreCliente).toBe('Ana');
+      expect(cuerpo.observacionesGenerales).toBe('');
       expect(cuerpo.lineas).toHaveLength(1);
       expect(cuerpo.lineas[0]).toMatchObject({ productoId: 7, cantidad: 1 });
 

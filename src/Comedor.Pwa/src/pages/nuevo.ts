@@ -3,7 +3,6 @@ import {
   agregarLinea,
   calcularTotalCentavos,
   cambiarCantidad,
-  contarUnidades,
 } from '../cart';
 import {
   descripcionImpresion,
@@ -34,15 +33,12 @@ interface EstadoNuevo {
   tipo: TipoPedido;
   nombreCliente: string;
   lineas: LineaCarrito[];
-  observacionesGenerales: string;
   claveIdempotencia: string;
   categorias: Categoria[];
   productos: Producto[];
   plantillas: Plantilla[];
   categoriaActiva: number | null;
   resultado: ComandaResumen | null;
-  mensajeError: string;
-  detalleError: string;
   enviando: boolean;
   borradorRecuperado: boolean;
   inicioPoll: number;
@@ -59,15 +55,12 @@ export async function renderNuevo(
     tipo: ruta.tipo,
     nombreCliente: '',
     lineas: [],
-    observacionesGenerales: '',
     claveIdempotencia: '',
     categorias: [],
     productos: [],
     plantillas: [],
     categoriaActiva: null,
     resultado: null,
-    mensajeError: '',
-    detalleError: '',
     enviando: false,
     borradorRecuperado: false,
     inicioPoll: 0,
@@ -81,7 +74,6 @@ export async function renderNuevo(
   ) {
     estado.nombreCliente = borradorInicial.nombreCliente;
     estado.lineas = borradorInicial.lineas;
-    estado.observacionesGenerales = borradorInicial.observacionesGenerales;
     estado.claveIdempotencia = borradorInicial.claveIdempotencia;
     estado.borradorRecuperado = true;
   }
@@ -163,18 +155,14 @@ export async function renderNuevo(
       tipo: estado.tipo,
       nombreCliente: estado.nombreCliente.trim(),
       lineas: estado.lineas,
-      observacionesGenerales: estado.observacionesGenerales,
+      observacionesGenerales: '',
       claveIdempotencia: estado.claveIdempotencia,
       actualizadoEn: new Date().toISOString(),
     };
   }
 
   function guardarSiAplica(): void {
-    if (
-      estado.nombreCliente.trim()
-      || estado.lineas.length > 0
-      || estado.observacionesGenerales.trim()
-    ) {
+    if (estado.nombreCliente.trim() || estado.lineas.length > 0) {
       guardarBorrador(borradorActual());
     }
   }
@@ -242,41 +230,12 @@ export async function renderNuevo(
           </div>
 
           <aside class="pedido-columna-orden" id="seccion-orden" aria-label="Orden actual">
-            <div class="orden-encabezado">
-              <div>
-                <p class="etiqueta-superior">Orden actual</p>
-                <h2>Tu pedido</h2>
-              </div>
-              <span class="contador-orden" id="orden-contador">0</span>
-            </div>
-            <p class="orden-cliente" id="orden-cliente">Cliente: falta el nombre</p>
-
-            <div class="orden-vacia" id="orden-vacia">
-              <strong>La orden está vacía</strong>
-              <p>Toque los productos de la lista para agregarlos aquí.</p>
-            </div>
-
-            <div class="orden-campos" id="orden-campos" hidden>
-              <div class="lista-revision" id="orden-lineas"></div>
-
-              <label class="campo">
-                <span>Observaciones generales</span>
-                <textarea id="observaciones-generales" maxlength="300" rows="2" placeholder="Observaciones generales (opcional)">${escapeHtml(estado.observacionesGenerales)}</textarea>
-              </label>
-
-              <div class="resumen-total">
-                <span>Total</span>
-                <strong id="orden-total">${formatearCordobas(0)}</strong>
-              </div>
-
-              <div class="mensaje-error" id="mensaje-pedido" hidden></div>
-
-              <button type="button" class="boton-primario boton-ancho" id="confirmar-pedido">
+            <div class="lista-revision" id="orden-lineas"></div>
+            <div class="orden-panel-pie">
+              <span class="orden-panel-total">Total <strong id="orden-total">${formatearCordobas(0)}</strong></span>
+              <button type="button" class="boton-primario" id="confirmar-pedido" disabled>
                 Confirmar pedido
               </button>
-              <p class="texto-suave pequeno centrado nota-orden">
-                El pedido se registra antes de imprimirse. Una vez confirmado no se puede modificar ni cancelar.
-              </p>
             </div>
           </aside>
         </div>
@@ -288,13 +247,6 @@ export async function renderNuevo(
     const nombre = elemento<HTMLInputElement>('#nombre-cliente');
     nombre?.addEventListener('input', () => {
       estado.nombreCliente = nombre.value;
-      actualizarClienteOrden();
-      guardarSiAplica();
-    });
-
-    const observaciones = elemento<HTMLTextAreaElement>('#observaciones-generales');
-    observaciones?.addEventListener('input', () => {
-      estado.observacionesGenerales = observaciones.value;
       guardarSiAplica();
     });
 
@@ -410,7 +362,6 @@ export async function renderNuevo(
 
   function actualizarTodo(): void {
     actualizarCantidadesProductos();
-    actualizarClienteOrden();
     actualizarOrden();
   }
 
@@ -427,38 +378,18 @@ export async function renderNuevo(
     });
   }
 
-  function actualizarClienteOrden(): void {
-    const cliente = elemento<HTMLElement>('#orden-cliente');
-    if (!cliente) {
-      return;
-    }
-
-    const nombre = estado.nombreCliente.trim();
-    cliente.textContent = `Cliente: ${nombre || 'falta el nombre'}`;
-    cliente.classList.toggle('texto-error', !nombre);
-  }
-
   function actualizarOrden(): void {
-    const vacia = elemento<HTMLElement>('#orden-vacia');
-    const campos = elemento<HTMLElement>('#orden-campos');
     const lineasContenedor = elemento<HTMLElement>('#orden-lineas');
-    const contador = elemento<HTMLElement>('#orden-contador');
     const total = elemento<HTMLElement>('#orden-total');
     const boton = elemento<HTMLButtonElement>('#confirmar-pedido');
 
-    if (!vacia || !campos || !lineasContenedor) {
+    if (!lineasContenedor) {
       return;
     }
 
-    const hayLineas = estado.lineas.length > 0;
-    vacia.hidden = hayLineas;
-    campos.hidden = !hayLineas;
-
-    if (contador) {
-      contador.textContent = String(contarUnidades(estado.lineas));
-    }
-
-    if (hayLineas) {
+    if (estado.lineas.length === 0) {
+      lineasContenedor.innerHTML = '<p class="orden-vacia">La orden está vacía. Toque + en un producto.</p>';
+    } else {
       lineasContenedor.innerHTML = estado.lineas.map((linea, indice) => `
         <div class="orden-item">
           <span class="orden-item-nombre">${escapeHtml(linea.nombre)}</span>
@@ -484,8 +415,6 @@ export async function renderNuevo(
           actualizarTodo();
         });
       });
-    } else {
-      lineasContenedor.innerHTML = '';
     }
 
     if (total) {
@@ -493,50 +422,21 @@ export async function renderNuevo(
     }
 
     if (boton) {
-      boton.disabled = estado.enviando;
+      boton.disabled = estado.enviando || estado.lineas.length === 0;
       boton.textContent = estado.enviando ? 'Enviando…' : 'Confirmar pedido';
     }
-
-    actualizarMensajeError();
-  }
-
-  function actualizarMensajeError(): void {
-    const caja = elemento<HTMLElement>('#mensaje-pedido');
-    if (!caja) {
-      return;
-    }
-
-    if (!estado.mensajeError) {
-      caja.hidden = true;
-      caja.innerHTML = '';
-      return;
-    }
-
-    caja.hidden = false;
-    caja.innerHTML = `
-      <strong>${escapeHtml(estado.mensajeError)}</strong>
-      ${estado.detalleError ? `<p>${escapeHtml(estado.detalleError)}</p>` : ''}
-    `;
   }
 
   function descartarBorrador(): void {
     borrarBorrador();
     estado.nombreCliente = '';
     estado.lineas = [];
-    estado.observacionesGenerales = '';
     estado.claveIdempotencia = '';
     estado.borradorRecuperado = false;
-    estado.mensajeError = '';
-    estado.detalleError = '';
 
     const nombre = elemento<HTMLInputElement>('#nombre-cliente');
     if (nombre) {
       nombre.value = '';
-    }
-
-    const observaciones = elemento<HTMLTextAreaElement>('#observaciones-generales');
-    if (observaciones) {
-      observaciones.value = '';
     }
 
     elemento<HTMLElement>('#banner-borrador')?.remove();
@@ -550,26 +450,17 @@ export async function renderNuevo(
     }
 
     if (estado.lineas.length === 0) {
-      estado.mensajeError = 'La orden está vacía.';
-      estado.detalleError = 'Agregue al menos un producto de la lista.';
-      actualizarMensajeError();
+      toast('La orden está vacía. Agregue un producto.', 'error');
       return;
     }
 
     if (!estado.nombreCliente.trim()) {
-      estado.mensajeError = 'El nombre del cliente es obligatorio.';
-      estado.detalleError = 'Escriba el nombre antes de confirmar.';
-      actualizarMensajeError();
-      toast('Escriba el nombre del cliente.', 'error');
+      toast('El nombre del cliente es obligatorio.', 'error');
       const nombre = elemento<HTMLInputElement>('#nombre-cliente');
       nombre?.focus();
       nombre?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
-
-    estado.mensajeError = '';
-    estado.detalleError = '';
-    actualizarMensajeError();
 
     const conClave = asegurarClave(borradorActual());
     estado.claveIdempotencia = conClave.claveIdempotencia;
@@ -601,19 +492,22 @@ export async function renderNuevo(
 
       estado.enviando = false;
       if (excepcion instanceof ErrorApi) {
-        estado.mensajeError = excepcion.message;
-        estado.detalleError = excepcion.detalle ?? '';
         if (excepcion.estado === 409) {
-          estado.detalleError =
-            'La clave de este borrador ya fue usada con otros datos. Revise las órdenes registradas antes de crear otra comanda.';
+          toast(
+            'La clave de este borrador ya fue usada con otros datos. Revise las órdenes registradas antes de crear otra comanda.',
+            'error',
+          );
+        } else {
+          toast(
+            excepcion.detalle ? `${excepcion.message} ${excepcion.detalle}` : excepcion.message,
+            'error',
+          );
         }
       } else {
-        estado.mensajeError = 'No se pudo confirmar el pedido.';
-        estado.detalleError = 'Intente de nuevo; se usará la misma clave para evitar duplicados.';
+        toast('No se pudo confirmar el pedido. Intente de nuevo; se usará la misma clave para evitar duplicados.', 'error');
       }
 
       actualizarOrden();
-      toast(estado.mensajeError, 'error');
     }
   }
 
@@ -694,13 +588,10 @@ export async function renderNuevo(
       detenerPoll();
       estado.nombreCliente = '';
       estado.lineas = [];
-      estado.observacionesGenerales = '';
       estado.claveIdempotencia = '';
       estado.resultado = null;
       estado.enviando = false;
       estado.borradorRecuperado = false;
-      estado.mensajeError = '';
-      estado.detalleError = '';
       renderFormulario();
       window.scrollTo({ top: 0 });
     });

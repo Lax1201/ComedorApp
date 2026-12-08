@@ -54,12 +54,11 @@ Los datos están en `C:\ProgramData\Comedor\`:
 2. Escriba el **nombre del cliente**. Es obligatorio.
 3. Use las categorías como filtros y toque los productos para agregarlos.
 4. Puede usar un **plato rápido**; sus componentes se agregan como productos individuales.
-5. En la barra inferior toque **Ver pedido**.
-6. En la revisión:
-   - Ajuste cantidades con − / +.
-   - Escriba observaciones por línea y observaciones generales.
-   - Revise el total.
-7. Toque **Confirmar pedido** una sola vez. El botón se deshabilita mientras envía.
+5. La **orden actual** se mantiene visible arriba en móvil (o a la derecha en escritorio).
+   Ajuste cantidades con − / +; al bajar de 1 a 0 el artículo se elimina.
+6. Revise el **Total** en el pie del panel y toque **Confirmar pedido** una sola vez.
+   El botón se deshabilita mientras envía.
+7. Si falta el nombre, la app lo avisa y lleva el foco al campo correspondiente.
 8. La comanda se registra **antes** de imprimir y recibe un número diario.
 9. La pantalla muestra el número y el estado de impresión real.
 
@@ -95,7 +94,7 @@ existe.
 - Busque por **número** o por **nombre**. La búsqueda por texto o número revisa todas las fechas.
 - Toque una comanda para ver:
   - Cliente, tipo, fecha, total.
-  - Productos y observaciones.
+  - Productos (con observaciones históricas si existen).
   - Historial de trabajos de impresión con sus estados y mensajes.
 - **Marcar como PAGADA**: pide confirmación y registra la fecha del pago. Es idempotente. No se
   puede “des-pagar” en esta versión.

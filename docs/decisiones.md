@@ -403,6 +403,9 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
   pueden aparecer dos líneas. Es la forma de no falsear subtotales históricos.
 - El reporte y los indicadores de ventas incluyen **todas las comandas de la fecha**, pagadas o
   no. El estado de pago se consulta por separado en Órdenes; no se filtra el reporte por pago.
+- Por decisión operativa, la pantalla de "Nuevo pedido" de la PWA ya no captura observaciones
+  generales ni por línea; la solicitud envía `observacionesGenerales` vacío. El backend conserva
+  ambos campos y la API sigue aceptándolos para otros clientes o integraciones futuras.
 - La prueba de impresión administrativa no crea un `TrabajoImpresion` persistente; usa el
   servicio de pruebas de la Fase 1 y vive en memoria. La cola de comandas/reportes sí es
   persistente.

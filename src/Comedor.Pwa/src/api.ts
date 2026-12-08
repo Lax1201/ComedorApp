@@ -96,7 +96,7 @@ function cuerpoCrearComanda(borrador: Borrador, clave: string): string {
   return JSON.stringify({
     tipoPedido: borrador.tipo,
     nombreCliente: borrador.nombreCliente.trim(),
-    observacionesGenerales: borrador.observacionesGenerales.trim() || null,
+    observacionesGenerales: borrador.observacionesGenerales,
     lineas: borrador.lineas.map((linea) => ({
       productoId: linea.productoId,
       cantidad: linea.cantidad,
