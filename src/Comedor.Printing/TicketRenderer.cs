@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 
 namespace Comedor.Printing;
 
@@ -229,6 +229,53 @@ public sealed class TicketRenderer
         return b.Construir();
     }
 
+    public byte[] TicketReporteDiario(TicketReporteDiarioModelo modelo)
+    {
+        ArgumentNullException.ThrowIfNull(modelo);
+
+        var b = CrearBuilder();
+        b.Alinear(Alineacion.Centro)
+            .Negrita(true)
+            .Linea(_opciones.StoreName)
+            .Negrita(false)
+            .Linea("REPORTE DE VENTAS")
+            .Linea($"Fecha: {modelo.FechaTexto}")
+            .Linea($"Órdenes: {modelo.CantidadOrdenes}")
+            .Separador('-')
+            .Alinear(Alineacion.Izquierda);
+
+        if (modelo.Productos.Count == 0)
+        {
+            b.Linea("Sin ventas registradas.");
+        }
+        else
+        {
+            foreach (var producto in modelo.Productos)
+            {
+                b.Linea(producto.NombreProducto)
+                    .Linea($"  {producto.Cantidad} x C$ {FormatearCordobas(producto.PrecioUnitarioCentavos)} c/u")
+                    .LineaDosColumnas(
+                        "  Subtotal",
+                        $"C$ {FormatearCordobas(producto.SubtotalCentavos)}");
+            }
+        }
+
+        b.Separador('=')
+            .Negrita(true)
+            .LineaDosColumnas(
+                "TOTAL GENERAL",
+                $"C$ {FormatearCordobas(modelo.TotalCentavos)}")
+            .Negrita(false)
+            .Separador('=')
+            .Alinear(Alineacion.Centro)
+            .Linea("FIN DEL REPORTE")
+            .Alinear(Alineacion.Izquierda)
+            .Avanzar(_opciones.FeedLinesBeforeCut)
+            .Cortar();
+
+        return b.Construir();
+    }
+
     public byte[] TicketCocinaEjemplo(bool reimpresion = false)
     {
         var modelo = new TicketCocinaModelo
@@ -278,3 +325,4 @@ public sealed class TicketRenderer
         return (centavos / 100m).ToString("0.00", CultureInfo.InvariantCulture);
     }
 }
+

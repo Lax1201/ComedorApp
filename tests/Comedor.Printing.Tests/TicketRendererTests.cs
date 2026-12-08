@@ -1,4 +1,4 @@
-using Comedor.Printing;
+﻿using Comedor.Printing;
 
 namespace Comedor.Printing.Tests;
 
@@ -138,6 +138,66 @@ public sealed class TicketRendererTests
     }
 
     [Fact]
+    public void TicketReporteDiario_ContieneProductosPreciosYTotal()
+    {
+        var renderer = CrearRenderer();
+        var modelo = new TicketReporteDiarioModelo
+        {
+            FechaTexto = "07/12/2026",
+            CantidadOrdenes = 2,
+            TotalCentavos = 4500,
+            Productos =
+            [
+                new LineaReporteDiario
+                {
+                    NombreProducto = "Pan",
+                    Cantidad = 4,
+                    PrecioUnitarioCentavos = 500,
+                    SubtotalCentavos = 2000,
+                },
+                new LineaReporteDiario
+                {
+                    NombreProducto = "Café",
+                    Cantidad = 1,
+                    PrecioUnitarioCentavos = 2500,
+                    SubtotalCentavos = 2500,
+                },
+            ],
+        };
+
+        var texto = EscPosPreview.Decodificar(renderer.TicketReporteDiario(modelo), "ibm858");
+
+        Assert.Contains("REPORTE DE VENTAS", texto);
+        Assert.Contains("Fecha: 07/12/2026", texto);
+        Assert.Contains("Órdenes: 2", texto);
+        Assert.Contains("Pan", texto);
+        Assert.Contains("4 x C$ 5.00 c/u", texto);
+        Assert.Contains("C$ 20.00", texto);
+        Assert.Contains("Café", texto);
+        Assert.Contains("1 x C$ 25.00 c/u", texto);
+        Assert.Contains("TOTAL GENERAL", texto);
+        Assert.Contains("C$ 45.00", texto);
+        Assert.DoesNotContain("COMANDA", texto);
+    }
+
+    [Fact]
+    public void TicketReporteDiario_Vacio_ImprimeMensaje()
+    {
+        var renderer = CrearRenderer();
+        var modelo = new TicketReporteDiarioModelo
+        {
+            FechaTexto = "07/12/2026",
+            CantidadOrdenes = 0,
+            TotalCentavos = 0,
+        };
+
+        var texto = EscPosPreview.Decodificar(renderer.TicketReporteDiario(modelo), "ibm858");
+
+        Assert.Contains("Sin ventas registradas.", texto);
+        Assert.Contains("TOTAL GENERAL", texto);
+    }
+
+    [Fact]
     public void TicketCocina_ConCorteDeshabilitado_NoAgregaComandoConfigurado()
     {
         var opciones = TestOpciones.Crear();
@@ -190,3 +250,4 @@ public sealed class TicketRendererTests
         return false;
     }
 }
+

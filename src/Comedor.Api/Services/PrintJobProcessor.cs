@@ -1,3 +1,4 @@
+using System.Globalization;
 using Comedor.Api.Data;
 using Comedor.Api.Entities;
 using Comedor.Printing;
@@ -14,6 +15,7 @@ public sealed class PrintJobProcessor
     private readonly ComedorDbContext _db;
     private readonly PrintJobMonitor _monitor;
     private readonly TicketRenderer _renderer;
+    private readonly ReporteService _reportes;
     private readonly RelojComedor _reloj;
     private readonly PrintSubmissionGate _puerta;
     private readonly ILogger<PrintJobProcessor> _log;
@@ -22,6 +24,7 @@ public sealed class PrintJobProcessor
         ComedorDbContext db,
         PrintJobMonitor monitor,
         TicketRenderer renderer,
+        ReporteService reportes,
         RelojComedor reloj,
         PrintSubmissionGate puerta,
         ILogger<PrintJobProcessor> log)
@@ -29,6 +32,7 @@ public sealed class PrintJobProcessor
         _db = db;
         _monitor = monitor;
         _renderer = renderer;
+        _reportes = reportes;
         _reloj = reloj;
         _puerta = puerta;
         _log = log;
@@ -54,7 +58,7 @@ public sealed class PrintJobProcessor
         string nombreDocumento;
         try
         {
-            (datos, nombreDocumento) = Renderizar(trabajo);
+            (datos, nombreDocumento) = await RenderizarAsync(trabajo, ct);
         }
         catch (Exception ex)
         {
@@ -154,12 +158,36 @@ public sealed class PrintJobProcessor
             resultado.Mensaje);
     }
 
-    private (byte[] Datos, string NombreDocumento) Renderizar(TrabajoImpresion trabajo)
+    private async Task<(byte[] Datos, string NombreDocumento)> RenderizarAsync(
+        TrabajoImpresion trabajo,
+        CancellationToken ct)
     {
         if (trabajo.TipoImpresion == TipoImpresion.REPORTE_DIARIO)
         {
-            throw new InvalidOperationException(
-                "El renderizado del reporte diario se habilita en el Sprint 5.");
+            if (string.IsNullOrWhiteSpace(trabajo.FechaReporte))
+            {
+                throw new InvalidOperationException("El trabajo de reporte no tiene fecha de reporte.");
+            }
+
+            var reporte = await _reportes.ObtenerAsync(trabajo.FechaReporte, ct);
+            var fecha = RelojComedor.ParsearFecha(trabajo.FechaReporte);
+            var modeloReporte = new TicketReporteDiarioModelo
+            {
+                FechaTexto = fecha.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                CantidadOrdenes = reporte.CantidadOrdenes,
+                TotalCentavos = reporte.TotalCentavos,
+                Productos = reporte.Productos
+                    .Select(linea => new LineaReporteDiario
+                    {
+                        NombreProducto = linea.NombreProducto,
+                        Cantidad = linea.Cantidad,
+                        PrecioUnitarioCentavos = linea.PrecioUnitarioCentavos,
+                        SubtotalCentavos = linea.SubtotalCentavos,
+                    })
+                    .ToArray(),
+            };
+
+            return (_renderer.TicketReporteDiario(modeloReporte), $"Reporte {trabajo.FechaReporte}");
         }
 
         if (trabajo.Comanda is null)

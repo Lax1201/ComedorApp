@@ -1,7 +1,7 @@
 import { api, ErrorApi } from '../api';
-import { formatearFechaHora, formatearFechaOperativa } from '../format';
+import { formatearCordobas, formatearFechaHora, formatearFechaOperativa } from '../format';
 import { borrarBorrador, leerBorrador } from '../idempotencia';
-import type { EstadoImpresionRespuesta } from '../models';
+import type { EstadoImpresionRespuesta, ReporteDiario } from '../models';
 import { navegar } from '../router';
 import { escapeHtml, mostrarCargando, toast } from '../ui';
 
@@ -10,6 +10,7 @@ export async function renderInicio(contenedor: HTMLElement): Promise<() => void>
 
   let salud: Awaited<ReturnType<typeof api.salud>> | null = null;
   let impresion: EstadoImpresionRespuesta | null = null;
+  let reporte: ReporteDiario | null = null;
   let error = '';
 
   try {
@@ -18,6 +19,14 @@ export async function renderInicio(contenedor: HTMLElement): Promise<() => void>
     error = excepcion instanceof ErrorApi
       ? excepcion.message
       : 'No se pudo consultar el estado del sistema.';
+  }
+
+  if (salud) {
+    try {
+      reporte = await api.reporteVentas(salud.fechaOperativa);
+    } catch {
+      reporte = null;
+    }
   }
 
   const borrador = leerBorrador();
@@ -79,6 +88,20 @@ export async function renderInicio(contenedor: HTMLElement): Promise<() => void>
           <small>Resumen e impresión del reporte</small>
         </a>
       </div>
+
+      ${reporte
+        ? `<div class="tarjeta-resumen-dia">
+             <div>
+               <span>Órdenes de hoy</span>
+               <strong>${reporte.cantidadOrdenes}</strong>
+             </div>
+             <div>
+               <span>Vendido hoy</span>
+               <strong>${formatearCordobas(reporte.totalCentavos)}</strong>
+             </div>
+             <a class="enlace-discreto" href="#/ventas">Ver detalle</a>
+           </div>`
+        : ''}
 
       <div class="tarjeta-estado">
         <div class="fila-estado">

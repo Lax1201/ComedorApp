@@ -1077,3 +1077,119 @@ h2 {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* Resumen del día y reporte */
+.tarjeta-resumen-dia {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 13px 16px;
+  border-radius: var(--radio);
+  border: 1px solid var(--borde);
+  background: var(--superficie);
+}
+
+.tarjeta-resumen-dia span,
+.tarjeta-resumen span {
+  color: var(--texto-suave);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.tarjeta-resumen-dia strong,
+.tarjeta-resumen strong {
+  display: block;
+  color: var(--principal);
+  font-size: 1.3rem;
+}
+
+.pagina-ventas {
+  display: grid;
+  gap: 14px;
+}
+
+.barra-filtros-ventas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+
+.barra-filtros-ventas .grupo-filtro {
+  flex: 1 1 180px;
+}
+
+.tarjetas-resumen {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.tarjeta-resumen {
+  padding: 14px 16px;
+  border-radius: var(--radio);
+  border: 1px solid var(--borde);
+  background: var(--superficie);
+}
+
+.tabla-reporte {
+  display: grid;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  overflow: hidden;
+  background: var(--superficie);
+}
+
+.tabla-cabecera,
+.tabla-fila {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px 92px 92px;
+  gap: 8px;
+  align-items: center;
+  padding: 9px 12px;
+  font-size: 0.82rem;
+}
+
+.tabla-cabecera {
+  background: var(--superficie-alt);
+  color: var(--texto-suave);
+  font-weight: 700;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.tabla-fila {
+  border-top: 1px solid var(--borde);
+}
+
+.tabla-fila span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tabla-fila strong {
+  color: var(--principal);
+  text-align: right;
+}
+
+.tabla-fila span:nth-child(2),
+.tabla-fila span:nth-child(3),
+.tabla-cabecera span:nth-child(2),
+.tabla-cabecera span:nth-child(3) {
+  text-align: right;
+}
+
+.tabla-fila span:nth-child(4),
+.tabla-cabecera span:nth-child(4) {
+  text-align: right;
+}
+
+@media (min-width: 620px) {
+  .barra-filtros-ventas {
+    display: grid;
+    grid-template-columns: 220px auto;
+  }
+}

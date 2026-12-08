@@ -149,6 +149,7 @@ builder.Services.AddSingleton<PrintSubmissionGate>();
 builder.Services.AddSingleton<PrintQueueSignal>();
 builder.Services.AddSingleton<PrintTestService>();
 builder.Services.AddScoped<ComandaService>();
+builder.Services.AddScoped<ReporteService>();
 builder.Services.AddScoped<PrintJobProcessor>();
 builder.Services.AddScoped<PrintRecoveryService>();
 builder.Services.AddScoped<InicializadorBaseDatos>();
@@ -208,6 +209,7 @@ if (hayPwa)
 app.MapSalud();
 app.MapCatalogoEndpoints();
 app.MapComandasEndpoints();
+app.MapReportesEndpoints();
 app.MapImpresionEndpoints(app.Configuration.GetValue<bool>("Printing:EnableTestEndpoints"));
 
 app.Map(
