@@ -247,7 +247,10 @@ powershell -ExecutionPolicy Bypass -File scripts\instalar-servicio.ps1
 - Firewall: puerto HTTPS 5081, solo `LocalSubnet`.
 - HTTP local 5080: solo para diagnóstico desde la laptop; no se abre en el firewall.
 - Si la impresora está instalada solo para un usuario, `LocalSystem` no la verá. Instálela para
-  todos los usuarios o use `-Cuenta` con la cuenta que la instaló.
+  todos los usuarios o use `-Cuenta` con la cuenta que la instaló. Esa cuenta debe tener el
+  derecho **Iniciar sesión como servicio** (`secpol.msc` → Directivas de seguridad local →
+  Directivas de seguridad → Asignación de derechos de usuario) y el script le dará permisos
+  sobre datos y aplicación.
 - Si se reinstala el servicio, quite el anterior con `scripts\instalar-servicio.ps1 -Quitar`.
 
 ---

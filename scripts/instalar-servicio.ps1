@@ -194,6 +194,21 @@ if ($Cuenta) {
 
 New-Service @parametrosServicio | Out-Null
 
+if ($Cuenta) {
+    Write-Host "Dando permisos a la cuenta del servicio..." -ForegroundColor Cyan
+    & icacls $CarpetaDatos /grant "${Cuenta}:(OI)(CI)M" 2>$null | Out-Null
+    & icacls (Join-Path $CarpetaDatos "config") /grant "${Cuenta}:(OI)(CI)R" 2>$null | Out-Null
+    & icacls (Join-Path $CarpetaDatos "certs") /grant "${Cuenta}:(OI)(CI)R" 2>$null | Out-Null
+    & icacls $RutaPublicada /grant "${Cuenta}:(OI)(CI)RX" 2>$null | Out-Null
+    $pfx = $configHttpsJson.Https.PfxPath
+    foreach ($archivo in @($rutaAdmin, $pfx)) {
+        if ($archivo -and (Test-Path -LiteralPath $archivo)) {
+            & icacls $archivo /grant "${Cuenta}:R" 2>$null | Out-Null
+        }
+    }
+    Write-Host "La cuenta debe tener el derecho 'Iniciar sesión como servicio' (secpol.msc)." -ForegroundColor Yellow
+}
+
 & sc.exe failure $NombreServicio reset= 86400 actions= restart/5000/restart/15000/none/0 | Out-Null
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Advertencia: no se configuraron acciones de recuperación del servicio." -ForegroundColor Yellow
@@ -219,7 +234,16 @@ catch {
 }
 
 Write-Host "Iniciando el servicio..." -ForegroundColor Cyan
-Start-Service -Name $NombreServicio
+try {
+    Start-Service -Name $NombreServicio
+}
+catch {
+    Write-Host "El servicio no pudo iniciarse: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "Revise el Visor de eventos, los logs en '$CarpetaDatos\logs' y los permisos de la cuenta."
+    Get-Service -Name $NombreServicio -ErrorAction SilentlyContinue | Format-List Name, Status, StartType
+    Write-Host "Para quitar el servicio: powershell -ExecutionPolicy Bypass -File scripts\instalar-servicio.ps1 -Quitar"
+    exit 1
+}
 
 $salud = Esperar-Salud
 if (-not $salud) {
