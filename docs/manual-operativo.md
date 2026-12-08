@@ -9,16 +9,110 @@ térmica **AON PR-200** conectada por USB a la laptop.
 
 ---
 
-## 0. Configuración inicial (una sola vez)
+## 0. Instalación en un equipo nuevo (una sola vez)
 
-1. Publicar la aplicación y la PWA con `scripts\publicar-produccion.ps1`.
-2. Generar el certificado local con `scripts\nuevo-certificado-local.ps1` (nombre e IP que usará
-   el Android).
-3. Instalar el servicio con `scripts\instalar-servicio.ps1` y definir el PIN administrativo.
-4. Entrar a **Administración** y crear categorías, productos, precios y platos rápidos. La base
-   de producción arranca vacía; el catálogo DEMO solo existe en desarrollo.
-5. Instalar la CA y la PWA en el Android (sección 8).
-6. Registrar una comanda de prueba y verificar la impresión.
+### 0.1 Requisitos previos
+
+- Windows 10/11, con PowerShell.
+- **Git for Windows** para clonar el repositorio.
+- **SDK de .NET 10** y **Node.js 24/npm** en el equipo donde se publica.
+- Driver de la AON PR-200 e impresora conectada por USB.
+- Una IP reservada por DHCP o un nombre DNS local para la laptop.
+- Un Android con Chrome en la misma red Wi-Fi.
+- El resultado publicado es self-contained: la laptop del negocio no necesita .NET ni Node
+  para ejecutar; solo el equipo que compila/publica.
+
+### 0.2 Clonar el repositorio
+
+```powershell
+cd C:\
+git clone https://github.com/Lax1201/ComedorApp.git
+cd ComedorApp
+```
+
+Si la carpeta ya existe, use esa copia. Si no tiene Git, descargue el ZIP del repositorio.
+
+### 0.3 Instalar la impresora USB para todos los usuarios
+
+Conecte la impresora, enciéndala y ponga papel de 80 mm. Instale el driver como administrador.
+La impresora debe quedar **para todo el equipo**, no solo para el usuario, porque el servicio
+corre como `LocalSystem`.
+
+Use **Configuración > Bluetooth y dispositivos > Impresoras y escáneres > Agregar dispositivo**.
+Si no aparece, agregue manualmente una impresora local usando el puerto **`USB001`** (o el
+`USB00x` que Windows haya creado) y el driver de la AON PR-200.
+
+También puede crearla desde PowerShell elevado, después de instalar el driver:
+
+```powershell
+Get-PrinterPort | Where-Object { $_.PortName -like 'USB*' }
+Get-PrinterDriver | Format-Table Name
+
+Add-Printer -Name "AON PR-200" -DriverName "NOMBRE EXACTO DEL DRIVER" -PortName "USB001"
+
+Get-Printer -Name "AON PR-200" | Format-List Name, DriverName, PortName, PrinterStatus
+```
+
+- El nombre **`AON PR-200`** debe coincidir con `Printing:PrinterName`.
+- Imprima una página de prueba de Windows desde las propiedades de la impresora.
+- El puerto esperado es `USB00x`. Si solo aparece como `COMx` o no aparece, el transporte
+  `WindowsSpooler` actual no podrá usarlo; anótelo y no invente otra configuración.
+- Si la impresora está instalada solo para un usuario, el servicio no la verá. Reinstálela para
+  todos o use `-Cuenta` al instalar el servicio.
+
+### 0.4 Publicar la API y la PWA
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\publicar-produccion.ps1
+```
+
+Requiere .NET 10, Node 24 y npm. Si la laptop no tiene Node, publique en otro equipo y copie
+`C:\Comedor\publicado` completo. El resultado queda en `C:\Comedor\publicado\api`.
+
+### 0.5 Generar el certificado HTTPS local
+
+Como administrador:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\nuevo-certificado-local.ps1 `
+  -Nombre "comedor-laptop" -Ip 192.168.1.50
+```
+
+Use el nombre/IP que usará el Android. El script crea una CA local y un certificado con SAN para
+el nombre, la IP, `localhost` y `127.0.0.1`, instala la CA en Windows y escribe
+`C:\ProgramData\Comedor\config\https.json`. Si cambia la IP, regenere el certificado y reinstale
+la CA en el Android.
+
+### 0.6 Instalar el servicio de Windows y firewall
+
+Como administrador:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\instalar-servicio.ps1
+```
+
+El script pide el PIN administrativo inicial, registra `ComedorApi` como servicio automático,
+crea la regla de firewall para HTTPS 5081 desde la subred local y verifica la API. Si la
+impresora está instalada para un usuario, use `-Cuenta "EQUIPO\usuario"` o instálela para todos.
+
+### 0.7 Instalar la CA y la PWA en Android, y configurar el catálogo
+
+1. Instale la CA y la PWA siguiendo la sección 8 de este manual.
+2. Entre a **Administración** con el PIN.
+3. Cree categorías, productos, precios y platos rápidos. La base de producción arranca vacía.
+4. Registre una comanda de prueba y verifique la impresión.
+
+### 0.8 Comprobaciones finales
+
+```powershell
+Get-Service ComedorApi
+Invoke-RestMethod http://127.0.0.1:5080/api/salud
+Invoke-RestMethod http://127.0.0.1:5080/api/impresion/estado
+```
+
+La salud de la impresora debe ser `Ok`. Desde el Android use `https://NOMBRE:5081` o
+`https://IP:5081`; nunca `localhost` ni el puerto 5080. El HTTP 5080 es solo para diagnóstico
+local en la laptop.
 
 ---
 

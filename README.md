@@ -59,11 +59,20 @@ ComedorApp/
 
 ## Requisitos
 
-- Windows 10/11 (laptop servidor).
+**Para compilar y publicar (equipo de build):**
+
+- Windows 10/11.
+- Git for Windows (para clonar el repositorio).
 - SDK de .NET 10.
-- Node.js 24 y npm (para compilar o desarrollar la PWA).
-- La impresora AON PR-200 instalada en Windows, encendida y por USB.
-- PowerShell como administrador para certificados y servicio de Windows.
+- Node.js 24 LTS y npm.
+- PowerShell como administrador para publicar en `C:\Comedor`, generar certificados e instalar el servicio.
+
+**Para la laptop del negocio:**
+
+- Windows 10/11 y la impresora **AON PR-200 instalada para todos los usuarios**, por USB y con driver.
+- Una IP reservada por DHCP (o nombre DNS local) para la laptop; el Android debe llegar a ella.
+- Un Android con Chrome en la misma red Wi-Fi.
+- El resultado publicado es **self-contained**: la laptop no necesita .NET ni Node para ejecutar la aplicación; solo el equipo que compila/publica los necesita.
 
 ## Desarrollo y pruebas
 
@@ -112,48 +121,147 @@ npm run dev
 
 Abra la URL que muestra Vite. El servidor de desarrollo redirige `/api` a la API local.
 
-## Producción en la laptop del negocio
+## Instalación en la laptop del negocio (desde cero)
 
-1. **Publicar** la PWA y la API self-contained:
+Siga estos pasos en orden. En los pasos marcados como administrador, abra PowerShell con
+**Ejecutar como administrador**.
 
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\publicar-produccion.ps1
-   ```
+### 1. Clonar el repositorio
 
-   Resultado: `C:\Comedor\publicado\api\` con la API, `wwwroot` y `appsettings.json`.
+```powershell
+cd C:\
+git clone https://github.com/Lax1201/ComedorApp.git
+cd ComedorApp
+```
 
-2. **Generar el certificado HTTPS local** (como administrador, una sola vez):
+Si el repositorio ya está en la laptop, use esa carpeta. Si no tiene Git, instálelo o descargue
+el ZIP del repositorio y extráigalo en `C:\ComedorApp`.
 
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\nuevo-certificado-local.ps1 -Nombre "comedor-laptop" -Ip 192.168.1.50
-   ```
+### 2. Instalar la impresora USB para todos los usuarios
 
-   Genere el nombre/IP que usará el Android. El script crea una CA local y un certificado de
-   servidor con SAN para el nombre, la IP, `localhost` y `127.0.0.1`, instala la CA en Windows
-   y deja la configuración en `C:\ProgramData\Comedor\config\https.json`.
+Conecte la PR-200 por USB, enciéndala y ponga papel de 80 mm. Instale el driver del fabricante
+como administrador. En Windows 10/11:
 
-3. **Instalar el servicio** definitivo (como administrador):
+- **Configuración > Bluetooth y dispositivos > Impresoras y escáneres > Agregar dispositivo**.
+  Si no aparece, use **Agregar manualmente > Agregar una impresora local con configuración
+  manual > Usar un puerto existente: `USB001`** (o el `USB00x` que se haya creado) y seleccione
+  el driver de la AON PR-200.
+- También puede instalar una impresora para todo el equipo desde PowerShell elevado, después de
+  instalar el driver:
 
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\instalar-servicio.ps1
-   ```
+  ```powershell
+  # Ver puertos USB y drivers disponibles
+  Get-PrinterPort | Where-Object { $_.PortName -like 'USB*' }
+  Get-PrinterDriver | Format-Table Name
 
-   El script pide el PIN administrativo inicial, registra `ComedorApi` como servicio automático,
-   configura recuperación, crea la regla de firewall solo para la subred local y verifica la
-   salud de la API.
+  # Crear la impresora con el nombre exacto que usa la configuración
+  Add-Printer -Name "AON PR-200" -DriverName "NOMBRE EXACTO DEL DRIVER" -PortName "USB001"
+  ```
 
-4. **Instalar la CA en Android**: transfiera
-   `C:\ProgramData\Comedor\certs\ca-comedor.cer` y instálela como certificado de CA. Abra la PWA
-   con `https://compartido-host:5081` (o la IP incluida en el certificado) y agréguela a la
-   pantalla de inicio.
+- Verifique que quede instalada para todo el equipo y con el nombre exacto:
 
-5. **Configurar el catálogo**: la base de producción arranca vacía (el catálogo DEMO solo existe
-   en desarrollo). Entre a **Administración** con el PIN y cree categorías, productos, precios y
-   platos rápidos antes de empezar a vender.
+  ```powershell
+  Get-Printer -Name "AON PR-200" | Format-List Name, DriverName, PortName, PrinterStatus
+  ```
 
-6. **Respaldos**: el servicio respalda automáticamente todos los días a las 00:30 en
-   `C:\ProgramData\Comedor\backups`, conserva 14 versiones y verifica integridad. También puede
-   ejecutar `scripts\respaldar.ps1` y restaurar con `scripts\restaurar.ps1`.
+- Imprima una **página de prueba de Windows** desde las propiedades de la impresora. Si sale,
+  el spooler ya puede usar la PR-200.
+- El puerto esperado es `USB00x`. Si solo aparece como `COMx` o no aparece, el transporte
+  `WindowsSpooler` actual no podrá usarlo; anótelo y no cambie la configuración de impresión a
+  ciegas.
+- Si la impresora se instaló **solo para un usuario**, el servicio `LocalSystem` no la verá:
+  vuelva a instalarla como administrador para todo el equipo, o use `-Cuenta` al instalar el
+  servicio. El nombre de la impresora debe ser `AON PR-200` para coincidir con
+  `Printing:PrinterName`.
+
+### 3. Publicar la API y la PWA
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\publicar-produccion.ps1
+```
+
+- Requiere .NET 10, Node.js 24 y npm. Si la laptop del negocio no tiene Node, publique en otro
+  equipo y copie después la carpeta `C:\Comedor\publicado` completa.
+- Resultado: `C:\Comedor\publicado\api\` con la API self-contained, `wwwroot` y
+  `appsettings.json`.
+- Si no puede escribir en `C:\Comedor`, ejecute como administrador o use
+  `-Destino "D:\Comedor\publicado"` y ajuste las rutas de los pasos siguientes.
+
+### 4. Generar el certificado HTTPS local
+
+Como administrador:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\nuevo-certificado-local.ps1 `
+  -Nombre "comedor-laptop" -Ip 192.168.1.50
+```
+
+- Use el **nombre DNS del router** o el nombre de la laptop y la **IP reservada** que usará el
+  Android. El certificado incluye el nombre, la IP, `localhost` y `127.0.0.1` en el SAN.
+- El script instala la CA en el almacén Raíz de Windows y escribe
+  `C:\ProgramData\Comedor\config\https.json`.
+- La API escucha HTTPS en el puerto **5081** y HTTP local de diagnóstico en **5080**.
+- Si cambia la IP de la laptop, vuelva a generar el certificado (`-Force`) y reinstale la CA en
+  el Android. Se recomienda reservar la IP en el router.
+
+### 5. Instalar el servicio de Windows y el firewall
+
+Como administrador:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\instalar-servicio.ps1
+```
+
+- Pide el **PIN administrativo inicial**; se guarda con hash PBKDF2, no en texto plano.
+- Registra `ComedorApi` como servicio automático, configura recuperación y crea una regla de
+  firewall solo para el puerto HTTPS 5081 desde la subred local.
+- El servicio corre como `LocalSystem` por defecto. Si la impresora está instalada para un
+  usuario, use `-Cuenta "EQUIPO\usuario"` (la cuenta necesita el derecho **Iniciar sesión como
+  servicio**) o instálela para todos.
+- Verifique:
+
+  ```powershell
+  Get-Service ComedorApi
+  Invoke-RestMethod http://127.0.0.1:5080/api/salud
+  Invoke-RestMethod http://127.0.0.1:5080/api/impresion/estado
+  ```
+
+  La salud de la impresora debe ser `Ok` (o el estado coherente que corresponda). Si dice
+  `NoEncontrada`, el servicio no ve la impresora; revise el paso 2 y la cuenta del servicio.
+
+### 6. Instalar la CA y la PWA en el Android
+
+1. Transfiera `C:\ProgramData\Comedor\certs\ca-comedor.cer` al Android.
+2. Ajustes > Seguridad > Cifrado y credenciales > Instalar un certificado > **Certificado de CA**.
+   Acepte la advertencia.
+3. Abra Chrome en `https://NOMBRE:5081` o `https://IP:5081`, usando exactamente el nombre/IP
+   que incluyó en el certificado. **No use `localhost` desde el Android**: `localhost` sería el
+   propio teléfono, y el puerto 5080 está ligado solo al loopback de la laptop.
+4. Menú de Chrome > **Agregar a pantalla de inicio**.
+5. Si el nombre no resuelve, configure el DNS del router o use la IP reservada; no dependa de
+   `.local`/mDNS.
+
+### 7. Configurar el catálogo
+
+La base de producción arranca vacía; el catálogo DEMO solo existe en desarrollo.
+
+1. En la PWA, abra **Administración** e ingrese el PIN definido en el paso 5.
+2. Cree categorías, productos, precios, unidades y platos rápidos.
+3. Registre una comanda de prueba y verifique la impresión física.
+
+### 8. Respaldos y comprobaciones finales
+
+- El servicio respalda automáticamente todos los días a las 00:30 en
+  `C:\ProgramData\Comedor\backups`, conserva 14 versiones y verifica integridad.
+- Respaldo manual y restauración:
+
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts\respaldar.ps1
+  powershell -ExecutionPolicy Bypass -File scripts\restaurar.ps1 -Archivo "C:\ProgramData\Comedor\backups\comedor-....db"
+  ```
+
+- Compruebe logs en `C:\ProgramData\Comedor\logs` y el Visor de eventos si algo falla.
+- Para quitar el servicio: `scripts\instalar-servicio.ps1 -Quitar`.
 
 La guía completa de operación, instalación en Android, incidentes de impresión, restauración y
 verificación manual está en **`docs/manual-operativo.md`**.
