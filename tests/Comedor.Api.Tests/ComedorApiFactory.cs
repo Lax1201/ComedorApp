@@ -121,6 +121,7 @@ public sealed class ComedorApiFactory : WebApplicationFactory<Program>
                 Directorio = Path.Combine(DataDirectory, "backups"),
                 Retencion = 3,
                 Hora = "00:30",
+                Habilitado = false,
                 EjecutarAlIniciar = false,
             });
 

@@ -3,12 +3,20 @@ import type {
   Categoria,
   ComandaDetalle,
   ComandaResumen,
+  EstadoAdmin,
   EstadoImpresionRespuesta,
+  GuardarCategoria,
+  GuardarPlantilla,
+  GuardarProducto,
   ListaComandas,
+  LoginAdminRespuesta,
   Plantilla,
+  PruebaAdminEstado,
+  PruebaEnviada,
   Producto,
   ProblemaDetalle,
   ReporteDiario,
+  RespaldoAdmin,
   RespuestaReporteImpresion,
   SaludGeneral,
   EntradaTrabajoImpresion,
@@ -165,6 +173,116 @@ export const api = {
   imprimirReporte(fecha: string): Promise<RespuestaReporteImpresion> {
     return solicitar(`/api/reportes/ventas-diarias/imprimir${consulta({ fecha })}`, {
       method: 'POST',
+    });
+  },
+
+  adminLogin(pin: string): Promise<LoginAdminRespuesta> {
+    return solicitar('/api/admin/login', {
+      method: 'POST',
+      body: JSON.stringify({ pin }),
+    });
+  },
+
+  adminLogout(token: string): Promise<void> {
+    return solicitar('/api/admin/logout', { method: 'POST', tokenAdmin: token });
+  },
+
+  adminEstado(token: string): Promise<EstadoAdmin> {
+    return solicitar('/api/admin/estado', { tokenAdmin: token });
+  },
+
+  adminCategorias(token: string): Promise<Categoria[]> {
+    return solicitar('/api/admin/categorias', { tokenAdmin: token });
+  },
+
+  adminCrearCategoria(token: string, datos: GuardarCategoria): Promise<Categoria> {
+    return solicitar('/api/admin/categorias', {
+      method: 'POST',
+      tokenAdmin: token,
+      body: JSON.stringify(datos),
+    });
+  },
+
+  adminActualizarCategoria(token: string, id: number, datos: GuardarCategoria): Promise<Categoria> {
+    return solicitar(`/api/admin/categorias/${id}`, {
+      method: 'PUT',
+      tokenAdmin: token,
+      body: JSON.stringify(datos),
+    });
+  },
+
+  adminEliminarCategoria(token: string, id: number): Promise<void> {
+    return solicitar(`/api/admin/categorias/${id}`, {
+      method: 'DELETE',
+      tokenAdmin: token,
+    });
+  },
+
+  adminProductos(token: string): Promise<Producto[]> {
+    return solicitar('/api/admin/productos', { tokenAdmin: token });
+  },
+
+  adminCrearProducto(token: string, datos: GuardarProducto): Promise<Producto> {
+    return solicitar('/api/admin/productos', {
+      method: 'POST',
+      tokenAdmin: token,
+      body: JSON.stringify(datos),
+    });
+  },
+
+  adminActualizarProducto(token: string, id: number, datos: GuardarProducto): Promise<Producto> {
+    return solicitar(`/api/admin/productos/${id}`, {
+      method: 'PUT',
+      tokenAdmin: token,
+      body: JSON.stringify(datos),
+    });
+  },
+
+  adminPlantillas(token: string): Promise<Plantilla[]> {
+    return solicitar('/api/admin/plantillas', { tokenAdmin: token });
+  },
+
+  adminCrearPlantilla(token: string, datos: GuardarPlantilla): Promise<Plantilla> {
+    return solicitar('/api/admin/plantillas', {
+      method: 'POST',
+      tokenAdmin: token,
+      body: JSON.stringify(datos),
+    });
+  },
+
+  adminActualizarPlantilla(token: string, id: number, datos: GuardarPlantilla): Promise<Plantilla> {
+    return solicitar(`/api/admin/plantillas/${id}`, {
+      method: 'PUT',
+      tokenAdmin: token,
+      body: JSON.stringify(datos),
+    });
+  },
+
+  adminEliminarPlantilla(token: string, id: number): Promise<void> {
+    return solicitar(`/api/admin/plantillas/${id}`, {
+      method: 'DELETE',
+      tokenAdmin: token,
+    });
+  },
+
+  adminPruebaImpresion(token: string, tipo = 'ticket'): Promise<PruebaEnviada> {
+    return solicitar('/api/admin/impresion/prueba', {
+      method: 'POST',
+      tokenAdmin: token,
+      body: JSON.stringify({ tipo }),
+    });
+  },
+
+  adminPruebaEstado(token: string, idPrueba: string): Promise<PruebaAdminEstado> {
+    return solicitar(`/api/admin/impresion/prueba/${encodeURIComponent(idPrueba)}`, {
+      tokenAdmin: token,
+    });
+  },
+
+  adminRespaldo(token: string): Promise<RespaldoAdmin> {
+    return solicitar('/api/admin/respaldo', {
+      method: 'POST',
+      tokenAdmin: token,
     });
   },
 };

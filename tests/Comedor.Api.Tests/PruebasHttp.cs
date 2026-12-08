@@ -81,6 +81,33 @@ internal static class PruebasHttp
         return (respuesta, comanda);
     }
 
+    public static async Task<string> LoginAdminAsync(HttpClient cliente, string pin = "2468")
+    {
+        var respuesta = await cliente.PostAsJsonAsync(
+            "/api/admin/login",
+            new { pin },
+            Json);
+        respuesta.EnsureSuccessStatusCode();
+        var login = await respuesta.Content.ReadFromJsonAsync<LoginAdminRespuesta>(Json);
+        return login?.Token ?? throw new InvalidOperationException("El login administrativo no devolvió token.");
+    }
+
+    public static HttpRequestMessage ConToken(
+        HttpMethod metodo,
+        string url,
+        string token,
+        object? cuerpo = null)
+    {
+        var solicitud = new HttpRequestMessage(metodo, url);
+        solicitud.Headers.Add("X-Comedor-Token", token);
+        if (cuerpo is not null)
+        {
+            solicitud.Content = JsonContent.Create(cuerpo, options: Json);
+        }
+
+        return solicitud;
+    }
+
     public static async Task<ComandaDetalleDto> EsperarDetalleAsync(
         HttpClient cliente,
         Guid comandaId,

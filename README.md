@@ -1,41 +1,71 @@
-# ComedorApp — Fase 1: impresión USB (AON PR-200)
+# ComedorApp — sistema de comandas del comedor
 
-Sistema de comandas para un comedor. Esta fase implementa y entrega **solo el mecanismo de
-impresión**: generación ESC/POS, transportes, monitor de trabajos, herramienta de calibración
-física y una API mínima de prueba. No incluye base de datos, comandas, pagos, reportes ni PWA;
-eso corresponde a la Fase 2 y posteriores.
+Sistema local para registrar comandas, enviarlas a cocina por una **AON PR-200 USB** y
+consultar órdenes, pagos y ventas del día. La API y la PWA corren en una laptop Windows; el
+personal usa un Android en la misma red Wi-Fi.
 
-La especificación completa está en `docs/especificacion-tecnica.md` (v1.1).
+**Estado:** Fases 1 y 2 implementadas. La configuración de impresión ya fue validada con la
+impresora física y se conserva como definitiva. Queda pendiente la verificación manual en el
+Android y en la laptop del negocio (ver `docs/manual-operativo.md`).
 
-## Requisitos
+La fuente de verdad funcional es `docs/especificacion-tecnica.md` (v1.1). Las decisiones y
+desviaciones están en `docs/decisiones.md`.
 
-- Windows (la impresora se conecta a la laptop servidor).
-- SDK de .NET 10 (`dotnet --version` debe empezar con `10.`).
-- La impresora AON PR-200 conectada por USB para las pruebas físicas.
-- Para publicar self-contained y probar como servicio: conexión a NuGet la primera vez y
-  PowerShell como administrador para el servicio.
+## Arquitectura
+
+```text
+Android (PWA) → HTTPS (red local) → API ASP.NET Core 10 (laptop)
+                                      ├── SQLite (WAL)
+                                      ├── Cola persistente de impresión
+                                      ├── IPrinterTransport → WindowsSpooler → AON PR-200 USB
+                                      └── Respaldos, logs y administración con PIN
+```
+
+- **`Comedor.Printing`**: ESC/POS, tickets, transportes Windows/File/Fake y monitor de trabajos.
+- **`Comedor.Api`**: catálogo, comandas con idempotencia, numeración diaria, pagos, reportes,
+  cola persistente, administración con PIN, respaldos y hosting de la PWA.
+- **`Comedor.Pwa`**: PWA vanilla TypeScript con Vite, service worker y pantallas de pedido,
+  órdenes, ventas y administración.
+- **`Comedor.PrintSpike`**: herramienta de diagnóstico de impresión de la Fase 1; se conserva.
 
 ## Estructura
 
 ```text
 ComedorApp/
 ├── src/
-│   ├── Comedor.Printing/        biblioteca net10.0 (ESC/POS, transportes, monitor)
-│   ├── Comedor.PrintSpike/      consola de calibración
-│   └── Comedor.Api/             API mínima ASP.NET Core 10 (solo pruebas)
+│   ├── Comedor.Printing/
+│   ├── Comedor.PrintSpike/
+│   ├── Comedor.Api/
+│   └── Comedor.Pwa/
 ├── tests/
-│   └── Comedor.Printing.Tests/  xUnit, sin hardware
+│   ├── Comedor.Printing.Tests/
+│   └── Comedor.Api.Tests/
 ├── scripts/
-│   ├── publicar.ps1
-│   └── probar-como-servicio.ps1
+│   ├── publicar-produccion.ps1
+│   ├── nuevo-certificado-local.ps1
+│   ├── instalar-servicio.ps1
+│   ├── respaldar.ps1
+│   ├── restaurar.ps1
+│   ├── verificar-todo.ps1
+│   ├── publicar.ps1            (diagnóstico Fase 1)
+│   └── probar-como-servicio.ps1 (diagnóstico Fase 1)
 ├── docs/
 │   ├── especificacion-tecnica.md
-│   ├── calibracion-impresora.md  ← la persona llena esto
-│   └── decisiones.md
+│   ├── decisiones.md
+│   ├── manual-operativo.md
+│   └── calibracion-impresora.md (histórico de Fase 1)
 └── ComedorApp.sln
 ```
 
-## Compilar y probar
+## Requisitos
+
+- Windows 10/11 (laptop servidor).
+- SDK de .NET 10.
+- Node.js 24 y npm (para compilar o desarrollar la PWA).
+- La impresora AON PR-200 instalada en Windows, encendida y por USB.
+- PowerShell como administrador para certificados y servicio de Windows.
+
+## Desarrollo y pruebas
 
 ```powershell
 dotnet restore ComedorApp.sln
@@ -43,100 +73,114 @@ dotnet build ComedorApp.sln -c Release
 dotnet test ComedorApp.sln -c Release
 ```
 
-Resultado esperado de la Fase 1: **47 pruebas correctas, 0 errores**.
-
-## Configuración
-
-La sección `Printing` de `src/Comedor.Api/appsettings.json` es la única fuente de
-configuración:
-
-```json
-"Printing": {
-  "Transport": "WindowsSpooler",
-  "PrinterName": "AON PR-200",
-  "Columns": 48,
-  "CodePage": { "EscTId": 19, "EncodingName": "ibm858" },
-  "EnableCut": true,
-  "CutCommandHex": "1D 56 42 03",
-  "FeedLinesBeforeCut": 4,
-  "JobTimeoutSeconds": 30,
-  "HealthPollSeconds": 5,
-  "StoreName": "Nombre del comedor",
-  "DumpDirectory": "C:\\ProgramData\\Comedor\\print-dumps",
-  "EnableTestEndpoints": true
-}
-```
-
-Los valores `Columns`, `CodePage`, `EnableCut` y `CutCommandHex` son **supuestos iniciales**
-que se confirman con la impresora física. No edite la especificación; registre los valores
-finales en `docs/calibracion-impresora.md` y, si hay desviaciones, en `docs/decisiones.md`.
-
-`Transport` acepta `WindowsSpooler` (producción), `File` (desarrollo, escribe volcados) y
-`Fake` (pruebas en memoria). En la Fase 1 los endpoints de prueba están habilitados; en la
-Fase 2 deben apagarse por defecto y protegerse con PIN.
-
-## Herramienta de calibración
-
-Desde la raíz del repositorio:
+Para la PWA:
 
 ```powershell
-dotnet run --project src/Comedor.PrintSpike -- listar
-dotnet run --project src/Comedor.PrintSpike -- texto
-dotnet run --project src/Comedor.PrintSpike -- acentos
-dotnet run --project src/Comedor.PrintSpike -- ancho
-dotnet run --project src/Comedor.PrintSpike -- formato
-dotnet run --project src/Comedor.PrintSpike -- corte
-dotnet run --project src/Comedor.PrintSpike -- estado
-dotnet run --project src/Comedor.PrintSpike -- ticket
-dotnet run --project src/Comedor.PrintSpike -- reimpresion
-dotnet run --project src/Comedor.PrintSpike -- bidireccional
+cd src\Comedor.Pwa
+npm ci
+npm test
+npm run build
 ```
 
-Cualquier comando de impresión acepta `--impresora "NOMBRE EXACTO"`. El procedimiento
-completo, con casillas para anotar resultados, está en `docs/calibracion-impresora.md`.
+O todo junto:
 
-## API de prueba
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\verificar-todo.ps1
+```
+
+Pruebas actuales: **76 pruebas .NET** (49 de impresión + 27 de API) y **21 pruebas PWA**.
+
+### Ejecutar en desarrollo
+
+Terminal 1:
 
 ```powershell
 dotnet run --project src/Comedor.Api
 ```
 
-Escucha en `http://0.0.0.0:5080` (solo HTTP en esta fase).
+- API: `http://0.0.0.0:5080`
+- Datos de desarrollo: `C:\ProgramData\Comedor\dev\comedor.db`
+- PIN de administración de desarrollo: `2468` (solo en `appsettings.Development.json`)
+- Catálogo DEMO con precios ficticios; no son precios reales.
 
-- `GET /api/salud`
-- `GET /api/impresion/estado`
-- `GET /api/impresion/impresoras` (solo WindowsSpooler)
-- `POST /api/impresion/prueba` con `{ "tipo": "ticket" }` y otros tipos de calibración
-- `GET /api/impresion/prueba/{idPrueba}`
-
-Los envíos se serializan y el seguimiento del trabajo corre en segundo plano. Se conservan
-las últimas 50 pruebas en memoria. La API no tiene base de datos todavía.
-
-## Publicar y probar como servicio
+Terminal 2:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\publicar.ps1
-powershell -ExecutionPolicy Bypass -File scripts\probar-como-servicio.ps1
-# ...
-powershell -ExecutionPolicy Bypass -File scripts\probar-como-servicio.ps1 -Quitar
+cd src\Comedor.Pwa
+npm run dev
 ```
 
-El servicio temporal se llama `ComedorApiPrueba` y corre como `LocalSystem` por defecto. Si la
-impresora está instalada solo para un usuario, el servicio no la verá; el script lo explica y
-ofrece instalar para todos los usuarios o usar `-Cuenta`.
+Abra la URL que muestra Vite. El servidor de desarrollo redirige `/api` a la API local.
 
-## Pruebas sin hardware
+## Producción en la laptop del negocio
 
-```powershell
-dotnet test tests/Comedor.Printing.Tests/Comedor.Printing.Tests.csproj -c Release
-```
+1. **Publicar** la PWA y la API self-contained:
 
-Cubren bytes ESC/POS, ajuste de líneas, dos columnas, code page, sustitución de caracteres,
-ticket de cocina sin precios por línea, reimpresión, los escenarios del monitor 5.4/5.5,
-reintentos solo antes de crear el job, ausencia de reenvíos tras la aceptación y los archivos
-de `FileTransport`.
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\publicar-produccion.ps1
+   ```
 
-## Estado
+   Resultado: `C:\Comedor\publicado\api\` con la API, `wwwroot` y `appsettings.json`.
 
-Fase 1 implementada y probada automáticamente. **El cierre requiere la prueba física** de la
-PR-200 y devolver `docs/calibracion-impresora.md` lleno. Hasta entonces no se inicia la Fase 2.
+2. **Generar el certificado HTTPS local** (como administrador, una sola vez):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\nuevo-certificado-local.ps1 -Nombre "comedor-laptop" -Ip 192.168.1.50
+   ```
+
+   Genere el nombre/IP que usará el Android. El script crea una CA local y un certificado de
+   servidor con SAN para el nombre, la IP, `localhost` y `127.0.0.1`, instala la CA en Windows
+   y deja la configuración en `C:\ProgramData\Comedor\config\https.json`.
+
+3. **Instalar el servicio** definitivo (como administrador):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\instalar-servicio.ps1
+   ```
+
+   El script pide el PIN administrativo inicial, registra `ComedorApi` como servicio automático,
+   configura recuperación, crea la regla de firewall solo para la subred local y verifica la
+   salud de la API.
+
+4. **Instalar la CA en Android**: transfiera
+   `C:\ProgramData\Comedor\certs\ca-comedor.cer` y instálela como certificado de CA. Abra la PWA
+   con `https://compartido-host:5081` (o la IP incluida en el certificado) y agréguela a la
+   pantalla de inicio.
+
+5. **Configurar el catálogo**: la base de producción arranca vacía (el catálogo DEMO solo existe
+   en desarrollo). Entre a **Administración** con el PIN y cree categorías, productos, precios y
+   platos rápidos antes de empezar a vender.
+
+6. **Respaldos**: el servicio respalda automáticamente todos los días a las 00:30 en
+   `C:\ProgramData\Comedor\backups`, conserva 14 versiones y verifica integridad. También puede
+   ejecutar `scripts\respaldar.ps1` y restaurar con `scripts\restaurar.ps1`.
+
+La guía completa de operación, instalación en Android, incidentes de impresión, restauración y
+verificación manual está en **`docs/manual-operativo.md`**.
+
+## Impresión
+
+La sección `Printing` de `src/Comedor.Api/appsettings.json` contiene la configuración validada
+de la impresora. **No modifique esos valores** sin una razón física comprobada. Los endpoints
+de prueba de la Fase 1 están apagados por defecto y, si se habilitan, requieren el token
+administrativo. La administración incluye una prueba de impresión protegida por PIN.
+
+La cola es persistente, secuencial y no reenvía un trabajo después de que el spooler lo acepta.
+Los trabajos que quedan a medias al reiniciar pasan a `RESULTADO_INCIERTO` para revisión humana;
+nunca se reimprimen automáticamente. La reimpresión siempre es una acción manual identificada.
+
+## Datos y seguridad
+
+- Base de datos: `C:\ProgramData\Comedor\comedor.db` (SQLite, WAL).
+- Respaldos: `C:\ProgramData\Comedor\backups`.
+- Logs estructurados con rotación diaria: `C:\ProgramData\Comedor\logs`.
+- Certificados y configuración sensible: `C:\ProgramData\Comedor\certs` y `config`.
+- El PIN administrativo se guarda con PBKDF2 (sal + SHA-256) y las sesiones duran 30 minutos.
+- No hay secretos ni PIN reales en el repositorio. El PIN `2468` solo existe en el entorno de
+  desarrollo.
+
+## Documentación
+
+- `docs/manual-operativo.md` — uso diario, incidentes, respaldos, Android, verificación manual.
+- `docs/decisiones.md` — decisiones, supuestos, desviaciones y riesgos.
+- `docs/especificacion-tecnica.md` — especificación v1.1.

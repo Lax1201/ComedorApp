@@ -1,0 +1,316 @@
+# Manual operativo — ComedorApp
+
+Sistema de comandas del comedor con PWA para Android, API local en Windows y una impresora
+térmica **AON PR-200** conectada por USB a la laptop.
+
+- **Servidor:** laptop Windows con la API `ComedorApi` como servicio y SQLite local.
+- **Cliente:** un Android con Chrome, en la misma red Wi-Fi, con la PWA instalada.
+- **Impresora:** AON PR-200 en cocina, a menos de 3 metros de la laptop por USB.
+
+---
+
+## 0. Configuración inicial (una sola vez)
+
+1. Publicar la aplicación y la PWA con `scripts\publicar-produccion.ps1`.
+2. Generar el certificado local con `scripts\nuevo-certificado-local.ps1` (nombre e IP que usará
+   el Android).
+3. Instalar el servicio con `scripts\instalar-servicio.ps1` y definir el PIN administrativo.
+4. Entrar a **Administración** y crear categorías, productos, precios y platos rápidos. La base
+   de producción arranca vacía; el catálogo DEMO solo existe en desarrollo.
+5. Instalar la CA y la PWA en el Android (sección 8).
+6. Registrar una comanda de prueba y verificar la impresión.
+
+---
+
+## 1. Encendido y verificación diaria
+
+1. Encienda la laptop, el router Wi-Fi y la impresora.
+2. Confirme que la impresora tenga rollo de 80 mm, la tapa cerrada y el cable USB conectado.
+3. Abra la PWA en el Android. En la barra superior deben verse:
+   - **En línea** (servidor disponible).
+   - **Impresora OK** (o el estado que reporte Windows).
+4. En Inicio se muestran las órdenes y el total vendido del día.
+5. Si el servidor no aparece, revise que el servicio `ComedorApi` esté iniciado en la laptop.
+
+En la laptop, como administrador:
+
+```powershell
+Get-Service ComedorApi
+Get-Printer | Format-Table Name, DriverName, PortName, PrinterStatus
+```
+
+Los datos están en `C:\ProgramData\Comedor\`:
+
+- `comedor.db`: base de datos.
+- `backups\`: respaldos diarios.
+- `logs\`: registros con rotación.
+- `certs\` y `config\`: certificados y configuración sensible.
+
+---
+
+## 2. Registrar un pedido
+
+1. En Inicio toque **PARA AQUÍ** o **PARA LLEVAR**.
+2. Escriba el **nombre del cliente**. Es obligatorio.
+3. Use las categorías como filtros y toque los productos para agregarlos.
+4. Puede usar un **plato rápido**; sus componentes se agregan como productos individuales.
+5. En la barra inferior toque **Ver pedido**.
+6. En la revisión:
+   - Ajuste cantidades con − / +.
+   - Escriba observaciones por línea y observaciones generales.
+   - Revise el total.
+7. Toque **Confirmar pedido** una sola vez. El botón se deshabilita mientras envía.
+8. La comanda se registra **antes** de imprimir y recibe un número diario.
+9. La pantalla muestra el número y el estado de impresión real.
+
+Si se corta la red durante la confirmación:
+
+- El pedido queda guardado en el Android con la misma clave de idempotencia.
+- Vuelva a intentar cuando haya conexión. No se duplicará.
+- Si el servidor ya había registrado la comanda, la PWA recupera la comanda original.
+
+No se pueden crear comandas sin conexión: la PWA siempre requiere el servidor local.
+
+### Estados de impresión
+
+| Estado | Significado |
+|---|---|
+| PENDIENTE | Registrada; espera turno en la cola. |
+| EN_PROCESO | La API está entregando los bytes al spooler. |
+| ENVIADO | El spooler aceptó el trabajo. **No significa que ya salió el papel.** |
+| VERIFICADO | Se entregó a la impresora sin errores detectables. Revise igualmente el ticket. |
+| ERROR | Con certeza no se imprimió. Se puede reimprimir manualmente. |
+| RESULTADO_INCIERTO | Hay duda: pudo imprimirse o no. **Revise el ticket físico antes de reimprimir.** |
+
+Nunca se muestra “impreso” solo porque el trabajo fue aceptado. La reimpresión automática no
+existe.
+
+---
+
+## 3. Órdenes, pagos y reimpresiones
+
+**Órdenes** muestra por defecto las comandas de la fecha operativa actual.
+
+- Filtre por **pagadas / sin pagar**.
+- Busque por **número** o por **nombre**. La búsqueda por texto o número revisa todas las fechas.
+- Toque una comanda para ver:
+  - Cliente, tipo, fecha, total.
+  - Productos y observaciones.
+  - Historial de trabajos de impresión con sus estados y mensajes.
+- **Marcar como PAGADA**: pide confirmación y registra la fecha del pago. Es idempotente. No se
+  puede “des-pagar” en esta versión.
+- **Reimprimir**: siempre es una acción manual. La app advierte especialmente cuando el estado
+  es `VERIFICADO` o `RESULTADO_INCIERTO`; en este último caso puede que el ticket ya haya salido.
+  La reimpresión lleva la marca **REIMPRESIÓN**.
+
+No existen controles para editar ni cancelar una comanda confirmada. Si el cliente agrega algo,
+se registra una **nueva comanda**.
+
+### Si una impresión falla
+
+1. Revise el estado en la comanda y el mensaje del trabajo.
+2. `ERROR`: no se imprimió con certeza. Revise la impresora, el papel y el USB.
+   Puede reimprimir desde la comanda.
+3. `RESULTADO_INCIERTO`: no reimprima a ciegas. Mire la impresora, la cola de Windows y los
+   tickets físicos. Si no hay ticket, use Reimprimir (la app mostrará la advertencia).
+4. El sistema **no reenvía solo** un trabajo ya aceptado por el spooler. Esto evita duplicados.
+
+Cola de Windows (como administrador):
+
+```powershell
+Get-PrintJob -PrinterName "AON PR-200"
+Get-Printer -Name "AON PR-200" | Format-List Name, PrinterStatus, JobCount
+```
+
+---
+
+## 4. Ventas del día y reporte
+
+**Ventas del día** calcula el reporte con las comandas de la fecha seleccionada:
+
+- Total vendido.
+- Cantidad de órdenes.
+- Por producto: cantidad, precio unitario histórico y subtotal.
+- Si un producto cambió de precio durante el día, pueden aparecer dos líneas con precios
+  distintos; es correcto porque los precios históricos no se mezclan.
+
+**Imprimir reporte** envía un `TrabajoImpresion` de tipo `REPORTE_DIARIO` a la misma impresora.
+No crea órdenes. La impresión es manual y no se declara impresa hasta verificar el ticket.
+
+---
+
+## 5. Administración con PIN
+
+En Inicio, enlace **Administración**.
+
+- El PIN inicial se define al instalar el servicio; en desarrollo es `2468` (solo desarrollo).
+- El PIN se guarda con PBKDF2 (sal + SHA-256), nunca en claro.
+- Tras 5 intentos fallidos, la administración bloquea nuevos intentos durante 5 minutos.
+- La sesión dura 30 minutos y se cierra al tocar **Salir** o al expirar.
+- Secciones:
+  - **Productos:** crear, cambiar nombre, categoría, unidad, precio, orden y activo/inactivo.
+    Un producto nunca se elimina físicamente.
+  - **Categorías:** crear, editar, activar/desactivar o eliminar si no tiene productos.
+  - **Platos rápidos:** crear/editar plantillas con productos y cantidades; activar/desactivar.
+  - **Servidor:** versión, tiempo en línea, tamaño de la base, cola, salud de la impresora,
+    último respaldo, totales del día; botones de respaldo inmediato, actualización y prueba de
+    impresión (ticket protegido por PIN).
+
+El PIN `PinInicial` de configuración **solo se usa cuando la base no tiene PIN**. Si ya existe
+un PIN, cambiarlo requiere una tarea administrativa fuera de esta versión; conserve el PIN.
+
+---
+
+## 6. Respaldos y restauración
+
+El servicio respalda automáticamente todos los días a las 00:30 (hora local) en
+`C:\ProgramData\Comedor\backups`, conserva 14 archivos y verifica la integridad con SQLite.
+También se puede forzar un respaldo desde Administración > Servidor o con:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\respaldar.ps1
+```
+
+Se pedirá el PIN. En HTTPS, la CA debe estar instalada en Windows; si hay problemas de
+certificado, use `-Url http://127.0.0.1:5080` desde la propia laptop.
+
+### Restaurar
+
+1. Detenga la operación del comedor.
+2. Ejecute como administrador:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\restaurar.ps1 -Archivo "C:\ProgramData\Comedor\backups\comedor-AAAAMMDD-HHMMSS-fff.db"
+   ```
+
+3. Escriba `RESTAURAR` para confirmar.
+4. El script detiene el servicio, guarda una copia de la base actual en
+   `backups\antes-restaurar-...`, reemplaza la base, borra WAL/SHM antiguos, inicia el servicio
+   y verifica `/api/salud`.
+5. Abra la PWA, revise órdenes y totales del día antes de seguir.
+
+Probarlo con una copia reciente es parte de la verificación manual. No copie el archivo
+`comedor.db` mientras el servicio está en marcha: use el respaldo consistente.
+
+---
+
+## 7. Reinicios y trabajos pendientes
+
+- Las comandas y los trabajos viven en SQLite; un reinicio no borra órdenes.
+- Al iniciar, cualquier trabajo que quedó `EN_PROCESO` o `ENVIADO` sin resultado final pasa a
+  `RESULTADO_INCIERTO`. Si el spooler confirma que sigue en cola sin empezar, se intenta
+  cancelarlo; aun así el estado queda incierto para revisión humana.
+- Esto evita reimprimir automáticamente algo que pudo haber salido.
+- Si la impresora estaba apagada con trabajos en cola, al encenderla el spooler podría imprimir
+  trabajos retenidos. **Revise cuántos tickets salieron antes de reimprimir.**
+
+Reiniciar el servidor:
+
+```powershell
+Restart-Service ComedorApi
+Get-Service ComedorApi
+```
+
+---
+
+## 8. Instalación en Android
+
+1. Conecte el Android a la misma red Wi-Fi del comedor.
+2. Instale la CA local:
+   - Transfiera `C:\ProgramData\Comedor\certs\ca-comedor.cer` al Android (USB, correo local,
+     almacenamiento, etc.).
+   - Ajustes > Seguridad > Cifrado y credenciales > Instalar un certificado > **Certificado de CA**.
+   - Acepte la advertencia de seguridad. Android mostrará que la red puede ser supervisada.
+3. Abra Chrome en `https://NOMBRE:5081` o `https://IP:5081`, según el nombre/IP que se haya
+   incluido en el certificado. Si el nombre no resuelve, use la IP reservada; no dependa de
+   `.local`/mDNS.
+4. Menú de Chrome > **Agregar a pantalla de inicio**. La PWA debe abrir en modo independiente.
+5. Verifique los indicadores de servidor e impresora y registre un pedido de prueba.
+
+El certificado incluye SAN para el nombre, la IP, `localhost` y `127.0.0.1`. Si la IP de la
+laptop cambia, configure una reserva DHCP o vuelva a generar el certificado con la IP nueva.
+
+---
+
+## 9. Instalación del servicio y firewall
+
+Resumen (detalle en el README):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\publicar-produccion.ps1
+powershell -ExecutionPolicy Bypass -File scripts\nuevo-certificado-local.ps1 -Nombre "comedor-laptop" -Ip 192.168.1.50
+powershell -ExecutionPolicy Bypass -File scripts\instalar-servicio.ps1
+```
+
+- Servicio: `ComedorApi`, inicio automático, recuperación ante fallos.
+- Cuenta por defecto: `LocalSystem`.
+- Firewall: puerto HTTPS 5081, solo `LocalSubnet`.
+- HTTP local 5080: solo para diagnóstico desde la laptop; no se abre en el firewall.
+- Si la impresora está instalada solo para un usuario, `LocalSystem` no la verá. Instálela para
+  todos los usuarios o use `-Cuenta` con la cuenta que la instaló.
+- Si se reinstala el servicio, quite el anterior con `scripts\instalar-servicio.ps1 -Quitar`.
+
+---
+
+## 10. Problemas frecuentes
+
+| Síntoma | Qué revisar |
+|---|---|
+| La PWA dice “Sin conexión” | Wi-Fi del Android, IP/nombre de la laptop, servicio `ComedorApi`, firewall. |
+| Error de certificado en Android | Instalar la CA correcta; usar el nombre/IP del SAN; no usar `https://localhost` desde el Android. |
+| La impresora no aparece | Cable USB, encendido, driver, nombre exacto; ver `Get-Printer`. |
+| Funciona en consola pero no como servicio | Impresora instalada solo para el usuario; instalar para todos o usar `-Cuenta`. |
+| Sin papel / tapa abierta / atasco | Corregir y revisar el estado en la PWA; reimprimir manualmente si hace falta. |
+| Comanda en `ERROR` | Revisar impresora y usar Reimprimir. |
+| Comanda en `RESULTADO_INCIERTO` | Revisar tickets físicos y cola de Windows antes de reimprimir. |
+| Se apagó la impresora con trabajos en cola | Al encender podría imprimir tarde; contar tickets antes de reimprimir. |
+| El reporte no sale | Revisar la impresora y la cola; la solicitud se registra como trabajo de impresión. |
+| La laptop se reinició | Iniciar sesión/servicio; revisar trabajos `RESULTADO_INCIERTO`. |
+| No se puede entrar a Administración | PIN correcto; tras 5 fallos esperar 5 minutos; sesión de 30 minutos. |
+
+Logs:
+
+```powershell
+Get-ChildItem C:\ProgramData\Comedor\logs
+Get-Content (Get-ChildItem C:\ProgramData\Comedor\logs\*.log | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Tail 80
+```
+
+---
+
+## 11. Verificación manual pendiente (para la persona)
+
+Marque y anote resultados:
+
+- [ ] Instalar la CA local en el Android real y abrir la PWA por HTTPS.
+- [ ] Instalar la PWA en la pantalla de inicio del Android.
+- [ ] Confirmar que el nombre local (DNS del router) y/o la IP reservada funcionan desde el Android.
+- [ ] Registrar y **imprimir un pedido real desde la PWA**; verificar tildes, ñ, corte y total.
+- [ ] Escenario **sin papel**: observar el estado y el mensaje; corregir y reimprimir manualmente.
+- [ ] Escenario **tapa abierta**: observar el estado; cerrar y verificar.
+- [ ] Escenario **USB desconectado**: observar el estado; reconectar.
+- [ ] Escenario **impresora apagada antes de enviar**: observar el estado final; anotar si quedó
+      en cola o se canceló.
+- [ ] Escenario **impresora apagada a mitad de un trabajo**: revisar que no se declare
+      `VERIFICADO` indebidamente y que no se reenvíe automáticamente.
+- [ ] Escenario **apagada con trabajos en cola y luego encendida**: contar los tickets que
+      salieron tarde y comprobar que **no se duplican** comandas por reenvíos del sistema.
+- [ ] **Reiniciar la laptop con trabajos pendientes**: comprobar recuperación y estado
+      `RESULTADO_INCIERTO` cuando corresponda.
+- [ ] **Restaurar un respaldo** reciente y verificar órdenes/totales.
+- [ ] **Un día completo de prueba** sin pérdida de comandas ni diferencias en totales.
+- [ ] Verificar pagos, reimpresión con advertencia, búsqueda por número/nombre y reporte diario.
+
+Anote fecha, persona y observaciones:
+
+```text
+Fecha: ____________________  Persona: ______________________________
+
+Resultados:
+______________________________________________________________________
+______________________________________________________________________
+______________________________________________________________________
+
+Incidencias / pendientes:
+______________________________________________________________________
+______________________________________________________________________
+```

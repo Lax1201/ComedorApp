@@ -169,3 +169,75 @@ export interface RespuestaReporteImpresion {
   estado: string;
   fechaOperativa: string;
 }
+
+export interface LoginAdminRespuesta {
+  token: string;
+  expiraEn: string;
+}
+
+export interface EstadoAdmin {
+  version: string;
+  uptimeSegundos: number;
+  tamanoBaseDatosBytes: number;
+  ultimoRespaldo: string | null;
+  fechaUltimoRespaldo: string | null;
+  saludImpresora: RespuestaSaludImpresora;
+  colaPendiente: number;
+  colaEnProceso: number;
+  colaEnviada: number;
+  ordenesHoy: number;
+  totalHoyCentavos: number;
+  totalCategorias: number;
+  totalProductos: number;
+  totalPlantillas: number;
+}
+
+export interface RespaldoAdmin {
+  ruta: string;
+  tamanoBytes: number;
+  fecha: string;
+}
+
+export interface GuardarCategoria {
+  nombre: string;
+  orden: number;
+  activa: boolean;
+}
+
+export interface GuardarProducto {
+  categoriaId: number;
+  nombre: string;
+  unidad: string;
+  precioCentavos: number;
+  activo: boolean;
+  orden: number;
+}
+
+export interface ComponentePlantillaSolicitud {
+  productoId: number;
+  cantidad: number;
+}
+
+export interface GuardarPlantilla {
+  nombre: string;
+  activa: boolean;
+  orden: number;
+  componentes: ComponentePlantillaSolicitud[];
+}
+
+export interface PruebaEnviada {
+  idPrueba: string;
+  idTransporte: string | null;
+  estado: string;
+}
+
+export interface PruebaAdminEstado {
+  idPrueba: string;
+  tipo: string;
+  estado: string;
+  idTransporte: string | null;
+  mensaje: string | null;
+  observaciones: string[];
+  fechaCreacion: string;
+  fechaActualizacion: string;
+}

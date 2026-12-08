@@ -1,12 +1,12 @@
-# Decisiones, supuestos y desviaciones — Fase 1
+# Decisiones, supuestos y desviaciones — Fases 1 y 2
 
 **Fecha:** 7 de diciembre de 2026
-**Alcance:** mecanismo de impresión backend → AON PR-200 por USB.
+**Alcance:** sistema completo de comandas (impresión USB, backend, PWA, operación).
 **Especificación de referencia:** `docs/especificacion-tecnica.md` v1.1 (no se modificó).
 
-Este documento registra las decisiones tomadas durante la Fase 1 para que la Fase 2 no las
-redescubra ni las contradiga. También registra los supuestos que la prueba física debe
-confirmar o corregir.
+La sección de Fase 1 queda como registro histórico. La configuración de impresión de la Fase 1
+fue aceptada como definitiva y la Fase 2 no la modificó. Las decisiones del sistema completo
+están en la sección 15.
 
 ---
 
@@ -233,38 +233,203 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
 
 ---
 
-## 14. Riesgos y pendientes físicos
+## 14. Estado de la Fase 1 y configuración aceptada
 
-1. **Hardware no confirmado:** ESC/POS completo, code page, columnas, corte, modo USB/COM y
-   bidireccionalidad. Dependen de `docs/calibracion-impresora.md`.
-2. **Spooler y fases:** los `JOB_STATUS_*` y `PRINTER_STATUS_*` pueden variar según el driver.
-   La clasificación es conservadora; el reporte físico dirá si hay que ajustar la mezcla de
-   banderas.
-3. **Impresora solo para un usuario:** el servicio LocalSystem no la verá. Requiere
-   instalación para todo el equipo o una cuenta de servicio específica.
-4. **Cola doble:** si el spooler retiene un trabajo y la impresora lo imprime tarde, el
-   monitor puede declarar ERROR solo si confirma la cancelación sin que haya empezado. El
-   escenario 9.6 de la guía mide exactamente ese riesgo. No hay reimpresión automática.
-5. **Tiempos:** `JobTimeoutSeconds = 30` es un supuesto. Si la impresora tarda más en
-   arrancar desde apagada, habrá que subirlo. Se calibra con el escenario de apagado.
-6. **Bidireccional:** si `ReadPrinter` no funciona, el diseño no depende de él; el estado del
-   spooler es la fuente principal.
-7. **COM/WinUSB:** si la PR-200 no aparece como impresora del spooler, la Fase 2 necesitará
-   un transporte adicional. No se implementó por adelantado, como pide la especificación.
+- Solución, biblioteca, consola, API y pruebas implementadas.
+- Pruebas de la Fase 1: **47/47 en verde**.
+- `listar` se probó en la laptop de desarrollo: enumera las impresoras instaladas con nombre,
+  puerto, driver y estado.
+- La configuración de impresión de la Fase 1 (nombre de impresora, `Columns`, code page,
+  comando de corte, avance, tiempos y `StoreName: "Desayunos La Bajada"`) se aceptó como
+  **definitiva y verificada con la impresora física**, sin calibración adicional. No se
+  modificó en la Fase 2.
 
 ---
 
-## 15. Estado de la Fase 1
+## 15. Fase 2 — decisiones del sistema completo
 
-- Solución, biblioteca, consola, API y pruebas implementadas.
-- Pruebas automáticas: **47/47 en verde**.
-- Prueba de humo de la API con `FileTransport`: ticket generado, 202 ENVIADO y estado final
-  VERIFICADO; archivos `.bin`/`.txt` verificados.
-- `listar` se probó en esta laptop: enumera las impresoras instaladas con nombre, puerto,
-  driver y estado.
-- **Pendiente de cierre:** la ejecución de `docs/calibracion-impresora.md` con la PR-200
-  física. Hasta entonces, los valores de `Printing` siguen siendo supuestos.
+### 15.1 Alcance y estructura
 
-## 0. Fase 2 — configuración de impresión aceptada
+- Se implementaron los sprints 2 a 6: persistencia, PWA, órdenes/pagos, reportes y operación.
+- `Comedor.Pwa` es una PWA vanilla TypeScript con Vite; no usa un framework de componentes.
+- La API sirve la PWA compilada desde `wwwroot` y resuelve las rutas del cliente con fallback a
+  `index.html`. Los archivos estáticos se sirven antes del middleware de administración.
+- Los datos, respaldos, logs y configuración sensible viven en `C:\ProgramData\Comedor`, fuera de
+  la carpeta de binarios.
+- Se conservaron `Comedor.PrintSpike`, `publicar.ps1` y `probar-como-servicio.ps1` de la Fase 1
+  como herramientas de diagnóstico, sin ampliarlos. La publicación de producción usa scripts
+  nuevos.
 
-- La configuración de impresión de la Fase 1 (incluido `StoreName: "Desayunos La Bajada"`) se aceptó como definitiva sin calibración adicional; no se modifican sus valores en la Fase 2.
+### 15.2 Base de datos y fechas
+
+- EF Core 10 + SQLite, migración `Inicial` incluida. `journal_mode=WAL`,
+  `foreign_keys=ON` en cada conexión y `busy_timeout=10000` mediante un interceptor.
+- Se usan TEXT UTC ISO-8601 para fechas y TEXT `yyyy-MM-dd` para la fecha operativa y
+  `FechaReporte`, según la especificación.
+- Los enums se guardan como texto (`PARA_AQUI`, `PAGADA`, etc.) y hay índices únicos para
+  `(FechaOperativa, NumeroDiario)` y `ClaveIdempotencia`.
+- La zona horaria es America/Managua; si el sistema no tiene la zona IANA se usa un UTC−6 fijo
+  (no `Central Standard Time`, que aplica horario de verano en Windows). `HoraCorteOperativo`
+  por defecto es `00:00`.
+- El catálogo DEMO se siembra solo en Development, con nombres DEMO y precios ficticios.
+
+### 15.3 Comandas, idempotencia y numeración
+
+- La clave de idempotencia se toma del encabezado `Idempotency-Key`; si no está, del campo
+  `claveIdempotencia`. El encabezado tiene prioridad.
+- La huella se calcula con SHA-256 sobre una representación canónica (tipo, cliente,
+  observaciones y líneas ordenadas). Misma clave + misma huella devuelve la comanda original
+  (`200`, `reutilizada=true`); huella distinta devuelve `409`.
+- La creación se serializa con un `SemaphoreSlim` estático en proceso, se re-verifica la clave
+  dentro del bloqueo y se usa una transacción para insertar comanda + detalles + trabajo
+  `ORIGINAL`/`PENDIENTE`.
+- La numeración diaria usa el máximo + 1 dentro de la transacción. La restricción única es la
+  red de seguridad; si aparece un conflicto de numeración se reintenta hasta 3 veces. Si el
+  conflicto es de clave de idempotencia, se recupera la comanda existente.
+- Los totales se recalculan en el servidor con precios de la base, en centavos y con aritmética
+  comprobada. No se confía en precios del cliente.
+- El pago es idempotente mediante un `UPDATE` condicionado a `SIN_PAGAR`; la primera operación
+  registra `FechaPago` y las siguientes no la cambian.
+- La reimpresión es una acción humana que crea un trabajo `REIMPRESION` con `NumeroIntento`
+  máximo + 1. No existe endpoint de modificación ni cancelación de comandas.
+
+### 15.4 Cola de impresión y recuperación
+
+- `PrintQueueService` es un `BackgroundService` que procesa un trabajo `PENDIENTE` a la vez,
+  en orden de creación, usando los transportes y el `PrintJobMonitor` de la Fase 1.
+- El trabajo pasa a `EN_PROCESO` con `FechaEnvio`; al ser aceptado por el spooler pasa a
+  `ENVIADO` con el `IdTransporte`; el monitor decide `VERIFICADO`, `ERROR` o
+  `RESULTADO_INCIERTO`. No hay reintentos después de la aceptación.
+- Si falla la creación del trabajo, se marca `ERROR`; si falla después de crearlo, se marca
+  `RESULTADO_INCIERTO` para no duplicar.
+- Al iniciar, los trabajos `EN_PROCESO`/`ENVIADO` se marcan `RESULTADO_INCIERTO`; se intenta
+  cancelar en el spooler solo si sigue en cola limpia y sin banderas de problema.
+- El procesamiento de comandas y la prueba administrativa comparten una `PrintSubmissionGate`
+  para no intercalar envíos.
+- Los reportes se renderizan en el momento de procesar el trabajo, por lo que incluyen las
+  comandas registradas hasta ese instante.
+
+### 15.5 API y PWA
+
+- Endpoints públicos de catálogo, comandas, estado de impresión y reportes. La PWA usa
+  `fetch` con rutas relativas; en desarrollo Vite redirige `/api`.
+- Listado de comandas: 20 por página; si hay búsqueda `q`, se buscan todas las fechas; si no,
+  se usa la fecha operativa actual. La búsqueda acepta número exacto o nombre parcial.
+- Los endpoints de prueba de la Fase 1 quedan **apagados por defecto**
+  (`Printing:EnableTestEndpoints=false`). Si se habilitan, exigen token administrativo. La
+  prueba de impresión de la administración usa `PrintTestService` y tiene su propio endpoint de
+  consulta bajo `/api/admin`.
+- La PWA usa rutas hash (`#/...`) para no depender de reescritura del servidor; el servicio
+  igualmente tiene fallback a `index.html`.
+- La PWA precachea el shell y trata `/api` como **NetworkOnly**: no se crean comandas sin
+  conexión. Los indicadores de servidor/impresora se consultan periódicamente.
+- La clave de idempotencia se genera al entrar a la revisión, se guarda con el borrador en
+  `localStorage` y se reutiliza en reintentos. El borrador se borra tras el éxito.
+- El estado de impresión se muestra con matices: `ENVIADO` nunca se presenta como impreso.
+- El token administrativo se guarda en `sessionStorage` y se envía en `X-Comedor-Token`; al
+  expirar o recibir 401, la PWA lo descarta y pide el PIN.
+
+### 15.6 Administración con PIN
+
+- El PIN se guarda con PBKDF2-SHA256, 100 000 iteraciones, sal aleatoria de 16 bytes y hash de
+  32 bytes; la comparación es de tiempo constante.
+- La sesión dura 30 minutos, es un token aleatorio de 32 bytes en memoria y se valida en el
+  middleware. Tras 5 intentos fallidos por IP, se bloquea 5 minutos.
+- El PIN inicial se toma de `Admin:PinInicial`, que en producción se escribe en
+  `C:\ProgramData\Comedor\config\admin.json` por el script de instalación. Solo se usa si la
+  base aún no tiene PIN; no se sobrescribe un PIN existente.
+- **No se implementó cambio de PIN** en esta versión. Es una mejora futura; el PIN inicial debe
+  conservarse. Para un reinicio desde cero se puede restaurar/eliminar la base, lo que no es una
+  operación normal.
+- El middleware protege `/api/admin/*` (excepto login) y, cuando están habilitados, los
+  endpoints de prueba de impresión de la Fase 1.
+- El endpoint de login no requiere token, pero está limitado por intentos. El logout revoca el
+  token.
+- La administración incluye CRUD de categorías, productos y plantillas, estado del servidor,
+  prueba de impresión y respaldo inmediato. Los productos no se eliminan; se desactivan.
+
+### 15.7 HTTPS, servicio y firewall
+
+- Los scripts nuevos son `publicar-produccion.ps1`, `nuevo-certificado-local.ps1`,
+  `instalar-servicio.ps1`, `respaldar.ps1`, `restaurar.ps1` y `verificar-todo.ps1`.
+- `nuevo-certificado-local.ps1` crea una CA local y un certificado de servidor con SAN para el
+  nombre, la IP, `localhost` y `127.0.0.1`, exporta la CA `.cer`/`.pem` y el PFX, instala la CA
+  en el almacén Raíz de Windows (si se ejecuta como administrador) y escribe
+  `C:\ProgramData\Comedor\config\https.json`.
+- La API carga archivos JSON de `Comedor:ConfigDirectory` en producción (no en Testing). La
+  sección `Https` configura Kestrel: HTTPS en `0.0.0.0:5081` y HTTP local en `localhost:5080`.
+  Los archivos `https.json` y `admin.json` se restringen a Administradores/SYSTEM.
+- El servicio definitivo se llama `ComedorApi`, corre como `LocalSystem` por defecto, arranca
+  automáticamente y tiene acciones de recuperación. La regla de firewall abre solo el puerto
+  HTTPS desde `LocalSubnet`; el HTTP local no se expone.
+- La API fija su content root en su carpeta publicada para que el servicio lea appsettings y la
+  PWA correctamente aunque arranque desde System32.
+- La autenticación es por PIN; no hay CORS porque la PWA se sirve desde el mismo origen. En
+  desarrollo se usa el proxy de Vite.
+
+### 15.8 Respaldos y logs
+
+- `BackupService` usa `SqliteConnection.BackupDatabase` (API consistente de SQLite), verifica
+  `PRAGMA integrity_check` y aplica retención (14 por defecto). Si se configura, copia el
+  respaldo a otra ubicación.
+- El respaldo automático corre a las 00:30 local; si `EjecutarAlIniciar` está activo y no hay
+  respaldo del día, se crea uno al arrancar para no quedar sin copia tras una instalación.
+- `scripts\respaldar.ps1` usa el endpoint administrativo; `scripts\restaurar.ps1` detiene el
+  servicio, guarda una copia de seguridad de la base actual, reemplaza la base y reinicia.
+- Serilog escribe logs estructurados en `C:\ProgramData\Comedor\logs` con rotación diaria y
+  retención de 14 archivos. Los errores de impresión quedan además en `MensajeError`.
+
+### 15.9 Pruebas y verificación
+
+- Pruebas .NET: **76** (49 de impresión + 27 de API). Pruebas PWA: **21**.
+- Cubren: bytes ESC/POS, tickets, monitor, idempotencia concurrente, numeración, totales,
+  precios históricos, recuperación al reiniciar, cola con `FakeTransport`, pago idempotente,
+  reimpresión, reportes, respaldo consistente y administración con PIN.
+- Prueba de humo manual: API publicada, PWA servida, login administrativo, respaldo y prueba de
+  impresión; HTTPS con certificado generado y SAN verificada.
+- Pendiente de verificación **física/Android** (no se puede automatizar aquí): instalación de la
+  CA en el Android real, instalación de la PWA, impresión desde el teléfono, escenarios de error
+  con el sistema completo, reinicio con trabajos pendientes, restauración real y un día de
+  operación. La lista está en `docs/manual-operativo.md`.
+
+### 15.10 Desviaciones y supuestos menores
+
+- Se agregaron endpoints de diagnóstico/administración no listados textualmente en la spec:
+  `GET /api/admin/estado`, `POST /api/admin/respaldo`, `POST /api/admin/logout`,
+  `GET /api/admin/impresion/prueba/{id}` y `GET /api/admin/categorias|productos|plantillas`
+  (la spec pide CRUD bajo `/api/admin/*`; los nombres concretos son una decisión de
+  implementación).
+- El reporte agrupa por producto **y precio unitario histórico**; si el precio cambió en el día
+  pueden aparecer dos líneas. Es la forma de no falsear subtotales históricos.
+- La prueba de impresión administrativa no crea un `TrabajoImpresion` persistente; usa el
+  servicio de pruebas de la Fase 1 y vive en memoria. La cola de comandas/reportes sí es
+  persistente.
+- El listado de comandas usa 20 por página, sin parámetro de tamaño (suficiente para el
+  comedor). Se puede hacer configurable en el futuro.
+- El `HoraCorteOperativo` por defecto es 00:00; se implementó el cálculo para cualquier hora.
+- La PWA no permite crear comandas offline; muestra el indicador sin conexión y exige red, como
+  pide la especificación.
+- La configuración de impresión no se recalibró ni se volvió a probar acentos/ancho/corte en
+  esta fase; la persona confirmó que la configuración de la Fase 1 funciona con la PR-200.
+
+### 15.11 Riesgos conocidos
+
+1. **Verificación física/Android pendiente:** todo lo que depende del teléfono real, la red del
+   negocio, el certificado instalado en Android, la impresora y un día completo de operación.
+2. **Impresora instalada solo para un usuario:** el servicio LocalSystem no la verá; debe
+   instalarse para todos o usar una cuenta de servicio.
+3. **Doble cola:** si el spooler retiene trabajos y la impresora los imprime tarde, el monitor
+   es conservador y no reenvía solo. Revisar tickets físicos antes de reimprimir.
+4. **Renovación/cambio de IP:** el certificado incluye nombre e IP; si cambia la IP hay que
+   regenerarlo/reinstalar la CA en Android. Se recomienda reserva DHCP y DNS del router.
+5. **PIN inicial:** no hay cambio de PIN en esta versión. Proteger el PIN y los archivos de
+   configuración.
+6. **Monoproceso:** la API está pensada para una sola laptop y un solo proceso; SQLite y la cola
+   no son de alta disponibilidad. No ejecutar dos instancias sobre la misma base.
+7. **Reporte en el tiempo:** el reporte se calcula al procesar la impresión, por lo que incluye
+   comandas registradas entre la solicitud y el momento de imprimir.
+8. **Pruebas administrativas en memoria:** se pierden al reiniciar; no son parte de la
+   contabilidad ni de la cola persistente.
+9. **Dependencias de desarrollo:** los avisos de npm audit corresponden a herramientas de
+   compilación; la PWA compilada no tiene dependencias de ejecución externas.
+

@@ -10,6 +10,8 @@ public sealed class BackupsOptions
 
     public string? CopiaExtraDirectorio { get; set; }
 
+    public bool Habilitado { get; set; } = true;
+
     public int Retencion { get; set; } = 14;
 
     public string Hora { get; set; } = "00:30";

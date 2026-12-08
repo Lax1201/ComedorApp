@@ -251,12 +251,16 @@ public sealed class ComandasApiTests
             client,
             catalogo.ProductoA,
             Guid.NewGuid().ToString(),
-            nombre: "Ana");
+            nombre: "Ana",
+            tipo: "PARA_LLEVAR");
         var (_, beto) = await PruebasHttp.CrearComandaAsync(
             client,
             catalogo.ProductoB,
             Guid.NewGuid().ToString(),
             nombre: "Beto");
+
+        Assert.NotNull(ana);
+        Assert.Equal("PARA_LLEVAR", ana!.TipoPedido);
 
         var lista = await client.GetFromJsonAsync<ListaComandasDto>("/api/comandas", PruebasHttp.Json);
         Assert.NotNull(lista);
@@ -275,6 +279,21 @@ public sealed class ComandasApiTests
             $"/api/comandas/por-numero/{ana.FechaOperativa}/{ana.NumeroDiario}",
             PruebasHttp.Json);
         Assert.Equal(ana.Id, detalle!.Resumen.Id);
+
+        var pago = await client.PutAsync($"/api/comandas/{ana.Id}/pago", null);
+        Assert.Equal(HttpStatusCode.OK, pago.StatusCode);
+
+        var pagadas = await client.GetFromJsonAsync<ListaComandasDto>(
+            $"/api/comandas?fecha={ana.FechaOperativa}&estadoPago=PAGADA",
+            PruebasHttp.Json);
+        Assert.Single(pagadas!.Items);
+        Assert.Equal(ana.Id, pagadas.Items[0].Id);
+
+        var sinPagar = await client.GetFromJsonAsync<ListaComandasDto>(
+            $"/api/comandas?fecha={ana.FechaOperativa}&estadoPago=SIN_PAGAR",
+            PruebasHttp.Json);
+        Assert.Single(sinPagar!.Items);
+        Assert.Equal(beto!.Id, sinPagar.Items[0].Id);
     }
 
     [Fact]

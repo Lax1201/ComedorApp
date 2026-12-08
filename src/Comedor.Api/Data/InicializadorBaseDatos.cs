@@ -1,5 +1,6 @@
 using Comedor.Api.Configuracion;
 using Comedor.Api.Entities;
+using Comedor.Api.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace Comedor.Api.Data;
@@ -14,6 +15,7 @@ public sealed class InicializadorBaseDatos
     private readonly RutasComedor _rutas;
     private readonly ComedorOptions _opciones;
     private readonly IWebHostEnvironment _entorno;
+    private readonly AdminAuthService _admin;
     private readonly ILogger<InicializadorBaseDatos> _log;
 
     public InicializadorBaseDatos(
@@ -21,12 +23,14 @@ public sealed class InicializadorBaseDatos
         RutasComedor rutas,
         ComedorOptions opciones,
         IWebHostEnvironment entorno,
+        AdminAuthService admin,
         ILogger<InicializadorBaseDatos> log)
     {
         _db = db;
         _rutas = rutas;
         _opciones = opciones;
         _entorno = entorno;
+        _admin = admin;
         _log = log;
     }
 
@@ -59,6 +63,7 @@ public sealed class InicializadorBaseDatos
 
         _log.LogInformation("Base de datos lista en {Ruta}. journal_mode={Modo}.", _rutas.RutaBaseDatos, modoWal);
 
+        await _admin.InicializarAsync(ct);
         await SembrarDemoAsync(ct);
     }
 

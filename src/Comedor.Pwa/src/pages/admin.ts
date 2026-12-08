@@ -1,11 +1,1006 @@
-export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> {
-  contenedor.innerHTML = `
-    <section class="pagina-simple">
-      <a class="boton-volver" href="#/" aria-label="Volver">←</a>
-      <h1>Administración</h1>
-      <p class="texto-suave">La administración con PIN estará disponible en la siguiente entrega de esta fase.</p>
-    </section>
-  `;
+import { api, ErrorApi } from '../api';
+import { formatearCordobas, formatearFechaHora } from '../format';
+import type {
+  Categoria,
+  EstadoAdmin,
+  GuardarPlantilla,
+  Plantilla,
+  Producto,
+  PruebaAdminEstado,
+  RespaldoAdmin,
+} from '../models';
+import { escapeHtml, mostrarCargando, toast } from '../ui';
 
-  return () => {};
+const CLAVE_TOKEN = 'comedor.admin.token';
+const CLAVE_EXPIRA = 'comedor.admin.expira';
+
+type TabAdmin = 'productos' | 'categorias' | 'plantillas' | 'servidor';
+
+interface ComponenteEdicion {
+  productoId: number;
+  cantidad: number;
+}
+
+interface EdicionPlantilla {
+  id: number | null;
+  nombre: string;
+  activa: boolean;
+  orden: number;
+  componentes: ComponenteEdicion[];
+}
+
+function leerSesion(): string | null {
+  try {
+    const token = sessionStorage.getItem(CLAVE_TOKEN);
+    const expira = sessionStorage.getItem(CLAVE_EXPIRA);
+    if (!token || !expira) {
+      return null;
+    }
+
+    if (new Date(expira).getTime() <= Date.now()) {
+      sessionStorage.removeItem(CLAVE_TOKEN);
+      sessionStorage.removeItem(CLAVE_EXPIRA);
+      return null;
+    }
+
+    return token;
+  } catch {
+    return null;
+  }
+}
+
+function guardarSesion(token: string, expiraEn: string): void {
+  try {
+    sessionStorage.setItem(CLAVE_TOKEN, token);
+    sessionStorage.setItem(CLAVE_EXPIRA, expiraEn);
+  } catch {
+    // La sesión seguirá en memoria mientras la pestaña esté abierta.
+  }
+}
+
+function borrarSesion(): void {
+  try {
+    sessionStorage.removeItem(CLAVE_TOKEN);
+    sessionStorage.removeItem(CLAVE_EXPIRA);
+  } catch {
+    // Sin acción.
+  }
+}
+
+function aCentavos(valor: string): number | null {
+  const normalizado = valor.replace(',', '.').trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(normalizado)) {
+    return null;
+  }
+
+  return Math.round(Number(normalizado) * 100);
+}
+
+function aPrecio(centavos: number): string {
+  return (centavos / 100).toFixed(2);
+}
+
+function formatearBytes(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatearUptime(segundos: number): string {
+  const horas = Math.floor(segundos / 3600);
+  const minutos = Math.floor((segundos % 3600) / 60);
+  return `${horas} h ${minutos} min`;
+}
+
+function etiquetaTab(tab: TabAdmin): string {
+  switch (tab) {
+    case 'productos':
+      return 'Productos';
+    case 'categorias':
+      return 'Categorías';
+    case 'plantillas':
+      return 'Platos rápidos';
+    default:
+      return 'Servidor';
+  }
+}
+
+export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> {
+  document.title = 'Administración — Comedor';
+
+  let token = leerSesion();
+  let tab: TabAdmin = 'productos';
+  let cargando = false;
+  let error = '';
+  let mensajeLogin = '';
+  let categorias: Categoria[] = [];
+  let productos: Producto[] = [];
+  let plantillas: Plantilla[] = [];
+  let estado: EstadoAdmin | null = null;
+  let edicionPlantilla: EdicionPlantilla | null = null;
+  let prueba: PruebaAdminEstado | null = null;
+  let respaldo: RespaldoAdmin | null = null;
+  let temporizadorPrueba: number | undefined;
+  let limpiado = false;
+
+  const detenerPollPrueba = (): void => {
+    if (temporizadorPrueba !== undefined) {
+      window.clearInterval(temporizadorPrueba);
+      temporizadorPrueba = undefined;
+    }
+  };
+
+  const expirarSesion = (): void => {
+    token = null;
+    borrarSesion();
+    detenerPollPrueba();
+    prueba = null;
+    error = '';
+    mensajeLogin = 'La sesión administrativa expiró. Inicie sesión de nuevo.';
+    renderLogin();
+  };
+
+  const manejarError = (excepcion: unknown): void => {
+    if (excepcion instanceof ErrorApi && excepcion.estado === 401) {
+      expirarSesion();
+      return;
+    }
+
+    error = excepcion instanceof ErrorApi
+      ? `${excepcion.message}${excepcion.detalle ? ` ${excepcion.detalle}` : ''}`
+      : 'Ocurrió un error inesperado.';
+    render();
+    toast(error, 'error');
+  };
+
+  async function recargar(): Promise<void> {
+    if (!token) {
+      return;
+    }
+
+    cargando = true;
+    try {
+      const [nuevasCategorias, nuevosProductos, nuevasPlantillas, nuevoEstado] = await Promise.all([
+        api.adminCategorias(token),
+        api.adminProductos(token),
+        api.adminPlantillas(token),
+        api.adminEstado(token),
+      ]);
+
+      if (limpiado) {
+        return;
+      }
+
+      categorias = nuevasCategorias;
+      productos = nuevosProductos;
+      plantillas = nuevasPlantillas;
+      estado = nuevoEstado;
+      error = '';
+    } catch (excepcion) {
+      if (limpiado) {
+        return;
+      }
+
+      if (excepcion instanceof ErrorApi && excepcion.estado === 401) {
+        expirarSesion();
+        return;
+      }
+
+      error = excepcion instanceof ErrorApi
+        ? `${excepcion.message}${excepcion.detalle ? ` ${excepcion.detalle}` : ''}`
+        : 'No se pudieron cargar los datos administrativos.';
+    } finally {
+      cargando = false;
+    }
+  }
+
+  function render(): void {
+    if (limpiado) {
+      return;
+    }
+
+    if (!token) {
+      renderLogin();
+      return;
+    }
+
+    renderPanel();
+  }
+
+  function renderLogin(): void {
+    if (limpiado) {
+      return;
+    }
+
+    contenedor.innerHTML = `
+      <section class="pagina-simple pagina-admin">
+        <a class="boton-volver" href="#/" aria-label="Volver">←</a>
+        <p class="etiqueta-superior">Administración</p>
+        <h1>Ingresar PIN</h1>
+        <p class="texto-suave">El PIN protege el catálogo, los respaldos y las pruebas de impresión.</p>
+
+        ${mensajeLogin ? `<div class="mensaje-error"><strong>${escapeHtml(mensajeLogin)}</strong></div>` : ''}
+        ${error ? `<div class="mensaje-error"><strong>${escapeHtml(error)}</strong></div>` : ''}
+
+        <form id="login-admin" class="formulario-admin">
+          <label class="campo">
+            <span>PIN administrativo</span>
+            <input id="pin-admin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12" minlength="4" required />
+          </label>
+          <button type="submit" class="boton-primario boton-ancho">Entrar</button>
+        </form>
+      </section>
+    `;
+
+    const formulario = contenedor.querySelector<HTMLFormElement>('#login-admin');
+    formulario?.addEventListener('submit', (evento) => {
+      evento.preventDefault();
+      const pin = contenedor.querySelector<HTMLInputElement>('#pin-admin')?.value.trim() ?? '';
+      void iniciarSesion(pin);
+    });
+  }
+
+  async function iniciarSesion(pin: string): Promise<void> {
+    if (!pin) {
+      mensajeLogin = 'Escriba el PIN administrativo.';
+      renderLogin();
+      return;
+    }
+
+    mensajeLogin = '';
+    error = '';
+    cargando = true;
+    renderLogin();
+
+    try {
+      const respuesta = await api.adminLogin(pin);
+      token = respuesta.token;
+      guardarSesion(respuesta.token, respuesta.expiraEn);
+      tab = 'productos';
+      await recargar();
+      render();
+      toast('Sesión administrativa iniciada.');
+    } catch (excepcion) {
+      cargando = false;
+      mensajeLogin = excepcion instanceof ErrorApi
+        ? `${excepcion.message}${excepcion.detalle ? ` ${excepcion.detalle}` : ''}`
+        : 'No se pudo iniciar sesión.';
+      renderLogin();
+    }
+  }
+
+  async function cerrarSesion(): Promise<void> {
+    const actual = token;
+    token = null;
+    borrarSesion();
+    detenerPollPrueba();
+    prueba = null;
+    edicionPlantilla = null;
+    renderLogin();
+
+    if (actual) {
+      try {
+        await api.adminLogout(actual);
+      } catch {
+        // El token local ya se descartó; la sesión remota expira sola.
+      }
+    }
+
+    toast('Sesión cerrada.');
+  }
+
+  function renderPanel(): void {
+    const tabs = (['productos', 'categorias', 'plantillas', 'servidor'] as TabAdmin[])
+      .map((valor) => `
+        <button type="button" class="tab-admin ${tab === valor ? 'tab-admin-activo' : ''}" data-tab="${valor}">
+          ${escapeHtml(etiquetaTab(valor))}
+        </button>
+      `)
+      .join('');
+
+    contenedor.innerHTML = `
+      <section class="pagina-admin">
+        <div class="barra-pagina">
+          <a class="boton-volver" href="#/" aria-label="Volver">←</a>
+          <div>
+            <p class="etiqueta-superior">Administración</p>
+            <h1>Comedor</h1>
+          </div>
+          <button type="button" class="boton-texto" id="cerrar-sesion">Salir</button>
+        </div>
+
+        <div class="tabs-admin">${tabs}</div>
+
+        ${error ? `<div class="mensaje-error"><strong>${escapeHtml(error)}</strong></div>` : ''}
+        ${cargando ? '<p class="texto-suave pequeno">Actualizando datos…</p>' : ''}
+
+        <div id="contenido-admin">
+          ${tab === 'productos' ? htmlProductos() : ''}
+          ${tab === 'categorias' ? htmlCategorias() : ''}
+          ${tab === 'plantillas' ? htmlPlantillas() : ''}
+          ${tab === 'servidor' ? htmlServidor() : ''}
+        </div>
+      </section>
+    `;
+
+    conectarPanel();
+    if (tab === 'plantillas') {
+      conectarPlantillas();
+    }
+
+    if (tab === 'servidor' && edicionPlantilla) {
+      edicionPlantilla = null;
+    }
+  }
+
+  function htmlCategorias(): string {
+    const filas = categorias.map((categoria) => `
+      <form class="fila-admin" data-categoria-id="${categoria.id}">
+        <label class="campo-admin">
+          <span>Nombre</span>
+          <input name="nombre" maxlength="80" value="${escapeHtml(categoria.nombre)}" required />
+        </label>
+        <label class="campo-admin campo-corto">
+          <span>Orden</span>
+          <input name="orden" type="number" min="0" max="100000" value="${categoria.orden}" />
+        </label>
+        <label class="check-admin">
+          <input name="activa" type="checkbox" ${categoria.activa ? 'checked' : ''} />
+          Activa
+        </label>
+        <div class="acciones-formulario">
+          <button type="submit" class="boton-primario">Guardar</button>
+          <button type="button" class="boton-texto" data-eliminar-categoria="${categoria.id}">Eliminar</button>
+        </div>
+      </form>
+    `).join('');
+
+    return `
+      <form id="nueva-categoria" class="formulario-admin">
+        <h2>Nueva categoría</h2>
+        <div class="fila-campos">
+          <label class="campo-admin">
+            <span>Nombre</span>
+            <input name="nombre" maxlength="80" required />
+          </label>
+          <label class="campo-admin campo-corto">
+            <span>Orden</span>
+            <input name="orden" type="number" min="0" max="100000" value="0" />
+          </label>
+          <label class="check-admin">
+            <input name="activa" type="checkbox" checked />
+            Activa
+          </label>
+        </div>
+        <button type="submit" class="boton-primario">Crear categoría</button>
+      </form>
+      <div class="lista-admin">${filas || '<p class="texto-suave">No hay categorías.</p>'}</div>
+    `;
+  }
+
+  function htmlProductos(): string {
+    const opcionesCategorias = (seleccionada: number): string => categorias
+      .map((categoria) => `<option value="${categoria.id}" ${categoria.id === seleccionada ? 'selected' : ''}>${escapeHtml(categoria.nombre)}</option>`)
+      .join('');
+
+    const filas = productos.map((producto) => `
+      <form class="fila-admin fila-producto" data-producto-id="${producto.id}">
+        <label class="campo-admin">
+          <span>Nombre</span>
+          <input name="nombre" maxlength="120" value="${escapeHtml(producto.nombre)}" required />
+        </label>
+        <label class="campo-admin">
+          <span>Categoría</span>
+          <select name="categoriaId">${opcionesCategorias(producto.categoriaId)}</select>
+        </label>
+        <label class="campo-admin">
+          <span>Unidad</span>
+          <input name="unidad" maxlength="30" value="${escapeHtml(producto.unidad)}" required />
+        </label>
+        <label class="campo-admin">
+          <span>Precio (C$)</span>
+          <input name="precio" inputmode="decimal" value="${aPrecio(producto.precioCentavos)}" required />
+        </label>
+        <label class="campo-admin campo-corto">
+          <span>Orden</span>
+          <input name="orden" type="number" min="0" max="100000" value="${producto.orden}" />
+        </label>
+        <label class="check-admin">
+          <input name="activo" type="checkbox" ${producto.activo ? 'checked' : ''} />
+          Activo
+        </label>
+        <div class="acciones-formulario">
+          <button type="submit" class="boton-primario">Guardar</button>
+        </div>
+      </form>
+    `).join('');
+
+    return `
+      <form id="nuevo-producto" class="formulario-admin">
+        <h2>Nuevo producto</h2>
+        <div class="fila-campos">
+          <label class="campo-admin">
+            <span>Nombre</span>
+            <input name="nombre" maxlength="120" required />
+          </label>
+          <label class="campo-admin">
+            <span>Categoría</span>
+            <select name="categoriaId" required>${opcionesCategorias(categorias[0]?.id ?? 0)}</select>
+          </label>
+          <label class="campo-admin">
+            <span>Unidad</span>
+            <input name="unidad" maxlength="30" value="unidad" required />
+          </label>
+          <label class="campo-admin">
+            <span>Precio (C$)</span>
+            <input name="precio" inputmode="decimal" placeholder="0.00" required />
+          </label>
+          <label class="campo-admin campo-corto">
+            <span>Orden</span>
+            <input name="orden" type="number" min="0" max="100000" value="0" />
+          </label>
+          <label class="check-admin">
+            <input name="activo" type="checkbox" checked />
+            Activo
+          </label>
+        </div>
+        <button type="submit" class="boton-primario">Crear producto</button>
+      </form>
+      <div class="lista-admin">${filas || '<p class="texto-suave">No hay productos.</p>'}</div>
+    `;
+  }
+
+  function htmlPlantillas(): string {
+    if (edicionPlantilla) {
+      return htmlEditorPlantilla(edicionPlantilla);
+    }
+
+    const filas = plantillas.map((plantilla) => `
+      <article class="fila-admin">
+        <div>
+          <strong>${escapeHtml(plantilla.nombre)}</strong>
+          <p class="texto-suave pequeno">
+            ${plantilla.activa ? 'Activa' : 'Inactiva'} · ${formatearCordobas(plantilla.precioTotalCentavos)}
+          </p>
+          <p class="texto-suave pequeno">${escapeHtml(plantilla.componentes.map((c) => `${c.cantidad} × ${c.nombreProducto}`).join(' · '))}</p>
+        </div>
+        <div class="acciones-formulario">
+          <button type="button" class="boton-secundario" data-editar-plantilla="${plantilla.id}">Editar</button>
+          <button type="button" class="boton-texto" data-eliminar-plantilla="${plantilla.id}">Eliminar</button>
+        </div>
+      </article>
+    `).join('');
+
+    return `
+      <div class="barra-acciones-admin">
+        <button type="button" class="boton-primario" id="nueva-plantilla" ${productos.length === 0 ? 'disabled' : ''}>Nueva plantilla</button>
+      </div>
+      <div class="lista-admin">${filas || '<p class="texto-suave">No hay platos rápidos.</p>'}</div>
+    `;
+  }
+
+  function htmlEditorPlantilla(edicion: EdicionPlantilla): string {
+    const opcionesProductos = (seleccionado: number): string => productos
+      .map((producto) => `<option value="${producto.id}" ${producto.id === seleccionado ? 'selected' : ''}>${escapeHtml(producto.nombre)} (${formatearCordobas(producto.precioCentavos)})</option>`)
+      .join('');
+
+    const componentes = edicion.componentes.map((componente, indice) => `
+      <div class="componente-admin">
+        <label class="campo-admin">
+          <span>Producto</span>
+          <select data-componente-producto="${indice}">${opcionesProductos(componente.productoId)}</select>
+        </label>
+        <label class="campo-admin campo-corto">
+          <span>Cantidad</span>
+          <input type="number" min="1" max="99" value="${componente.cantidad}" data-componente-cantidad="${indice}" />
+        </label>
+        <button type="button" class="boton-texto" data-quitar-componente="${indice}">Quitar</button>
+      </div>
+    `).join('');
+
+    return `
+      <form id="editor-plantilla" class="formulario-admin">
+        <h2>${edicion.id === null ? 'Nueva plantilla' : 'Editar plantilla'}</h2>
+        <div class="fila-campos">
+          <label class="campo-admin">
+            <span>Nombre</span>
+            <input id="plantilla-nombre" maxlength="120" value="${escapeHtml(edicion.nombre)}" required />
+          </label>
+          <label class="campo-admin campo-corto">
+            <span>Orden</span>
+            <input id="plantilla-orden" type="number" min="0" max="100000" value="${edicion.orden}" />
+          </label>
+          <label class="check-admin">
+            <input id="plantilla-activa" type="checkbox" ${edicion.activa ? 'checked' : ''} />
+            Activa
+          </label>
+        </div>
+        <div class="componentes-admin">${componentes}</div>
+        <div class="acciones-formulario">
+          <button type="button" class="boton-secundario" id="agregar-componente">Agregar componente</button>
+          <button type="submit" class="boton-primario">Guardar plantilla</button>
+          <button type="button" class="boton-texto" id="cancelar-plantilla">Cancelar</button>
+        </div>
+      </form>
+    `;
+  }
+
+  function htmlServidor(): string {
+    if (!estado) {
+      return `<p class="cargando">Cargando estado…</p>`;
+    }
+
+    return `
+      <div class="tarjetas-resumen">
+        <div class="tarjeta-resumen">
+          <span>Versión</span>
+          <strong>${escapeHtml(estado.version)}</strong>
+        </div>
+        <div class="tarjeta-resumen">
+          <span>En funcionamiento</span>
+          <strong>${escapeHtml(formatearUptime(estado.uptimeSegundos))}</strong>
+        </div>
+        <div class="tarjeta-resumen">
+          <span>Órdenes de hoy</span>
+          <strong>${estado.ordenesHoy}</strong>
+        </div>
+        <div class="tarjeta-resumen">
+          <span>Vendido hoy</span>
+          <strong>${formatearCordobas(estado.totalHoyCentavos)}</strong>
+        </div>
+      </div>
+
+      <div class="ficha-orden">
+        <div class="fila-estado"><span>Base de datos</span><strong>${escapeHtml(formatearBytes(estado.tamanoBaseDatosBytes))}</strong></div>
+        <div class="fila-estado"><span>Cola pendiente</span><strong>${estado.colaPendiente}</strong></div>
+        <div class="fila-estado"><span>En proceso / enviada</span><strong>${estado.colaEnProceso} / ${estado.colaEnviada}</strong></div>
+        <div class="fila-estado"><span>Impresora</span><span class="badge ${estado.saludImpresora.estado === 'Ok' ? 'estado-verificado' : 'estado-error'}">${escapeHtml(estado.saludImpresora.estado)}</span></div>
+        <p class="texto-suave pequeno">${escapeHtml(estado.saludImpresora.detalle)}</p>
+        <div class="fila-estado"><span>Último respaldo</span><strong>${estado.fechaUltimoRespaldo ? formatearFechaHora(estado.fechaUltimoRespaldo) : 'Ninguno'}</strong></div>
+        ${estado.ultimoRespaldo ? `<p class="texto-suave pequeno">${escapeHtml(estado.ultimoRespaldo)}</p>` : ''}
+        <div class="fila-estado"><span>Categorías / productos / platos</span><strong>${estado.totalCategorias} / ${estado.totalProductos} / ${estado.totalPlantillas}</strong></div>
+      </div>
+
+      <div class="acciones-orden">
+        <button type="button" class="boton-primario" id="respaldar-ahora">Respaldar ahora</button>
+        <button type="button" class="boton-secundario" id="actualizar-admin">Actualizar estado</button>
+        <button type="button" class="boton-secundario" id="probar-impresion">Probar impresión (ticket)</button>
+      </div>
+
+      ${respaldo ? `<div class="aviso">Respaldo creado: ${escapeHtml(respaldo.ruta)} (${escapeHtml(formatearBytes(respaldo.tamanoBytes))}).</div>` : ''}
+
+      ${prueba ? `
+        <div class="ficha-orden">
+          <div class="fila-estado">
+            <span>Prueba de impresión</span>
+            <span class="badge ${prueba.estado === 'VERIFICADO' ? 'estado-verificado' : prueba.estado === 'ERROR' ? 'estado-error' : prueba.estado === 'RESULTADO_INCIERTO' ? 'estado-incierto' : 'estado-proceso'}">${escapeHtml(prueba.estado)}</span>
+          </div>
+          ${prueba.mensaje ? `<p class="texto-suave pequeno">${escapeHtml(prueba.mensaje)}</p>` : ''}
+          ${prueba.observaciones.length > 0 ? `<p class="texto-suave pequeno">${escapeHtml(prueba.observaciones.join(' · '))}</p>` : ''}
+        </div>
+      ` : ''}
+    `;
+  }
+
+  function conectarPanel(): void {
+    contenedor.querySelector('#cerrar-sesion')?.addEventListener('click', () => {
+      void cerrarSesion();
+    });
+
+    contenedor.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((boton) => {
+      boton.addEventListener('click', () => {
+        tab = (boton.dataset.tab as TabAdmin) ?? 'productos';
+        edicionPlantilla = null;
+        render();
+      });
+    });
+
+    if (tab === 'categorias') {
+      conectarCategorias();
+    }
+
+    if (tab === 'productos') {
+      conectarProductos();
+    }
+
+    if (tab === 'servidor') {
+      conectarServidor();
+    }
+  }
+
+  function leerCategoriaFormulario(formulario: HTMLFormElement): { nombre: string; orden: number; activa: boolean } {
+    const datos = new FormData(formulario);
+    return {
+      nombre: String(datos.get('nombre') ?? '').trim(),
+      orden: Number.parseInt(String(datos.get('orden') ?? '0'), 10) || 0,
+      activa: datos.get('activa') === 'on',
+    };
+  }
+
+  function leerProductoFormulario(formulario: HTMLFormElement): {
+    categoriaId: number;
+    nombre: string;
+    unidad: string;
+    precioCentavos: number | null;
+    activo: boolean;
+    orden: number;
+  } {
+    const datos = new FormData(formulario);
+    return {
+      categoriaId: Number.parseInt(String(datos.get('categoriaId') ?? '0'), 10),
+      nombre: String(datos.get('nombre') ?? '').trim(),
+      unidad: String(datos.get('unidad') ?? '').trim(),
+      precioCentavos: aCentavos(String(datos.get('precio') ?? '')),
+      activo: datos.get('activo') === 'on',
+      orden: Number.parseInt(String(datos.get('orden') ?? '0'), 10) || 0,
+    };
+  }
+
+  function conectarCategorias(): void {
+    const nueva = contenedor.querySelector<HTMLFormElement>('#nueva-categoria');
+    nueva?.addEventListener('submit', (evento) => {
+      evento.preventDefault();
+      const datos = leerCategoriaFormulario(nueva);
+      void (async () => {
+        try {
+          await api.adminCrearCategoria(token!, datos);
+          await recargar();
+          render();
+          toast('Categoría creada.');
+        } catch (excepcion) {
+          manejarError(excepcion);
+        }
+      })();
+    });
+
+    contenedor.querySelectorAll<HTMLFormElement>('[data-categoria-id]').forEach((formulario) => {
+      formulario.addEventListener('submit', (evento) => {
+        evento.preventDefault();
+        const datos = leerCategoriaFormulario(formulario);
+        void (async () => {
+          try {
+            await api.adminActualizarCategoria(token!, Number(formulario.dataset.categoriaId), datos);
+            await recargar();
+            render();
+            toast('Categoría guardada.');
+          } catch (excepcion) {
+            manejarError(excepcion);
+          }
+        })();
+      });
+    });
+
+    contenedor.querySelectorAll<HTMLButtonElement>('[data-eliminar-categoria]').forEach((boton) => {
+      boton.addEventListener('click', () => {
+        const id = Number(boton.dataset.eliminarCategoria);
+        if (!window.confirm('¿Eliminar esta categoría? Si tiene productos no se podrá eliminar.')) {
+          return;
+        }
+
+        void (async () => {
+          try {
+            await api.adminEliminarCategoria(token!, id);
+            await recargar();
+            render();
+            toast('Categoría eliminada.');
+          } catch (excepcion) {
+            manejarError(excepcion);
+          }
+        })();
+      });
+    });
+  }
+
+  function conectarProductos(): void {
+    const nuevo = contenedor.querySelector<HTMLFormElement>('#nuevo-producto');
+    nuevo?.addEventListener('submit', (evento) => {
+      evento.preventDefault();
+      const datos = leerProductoFormulario(nuevo);
+      if (datos.precioCentavos === null) {
+        toast('Escriba un precio válido, por ejemplo 18.50.', 'error');
+        return;
+      }
+
+      void (async () => {
+        try {
+          await api.adminCrearProducto(token!, {
+            categoriaId: datos.categoriaId,
+            nombre: datos.nombre,
+            unidad: datos.unidad,
+            precioCentavos: datos.precioCentavos!,
+            activo: datos.activo,
+            orden: datos.orden,
+          });
+          await recargar();
+          render();
+          toast('Producto creado.');
+        } catch (excepcion) {
+          manejarError(excepcion);
+        }
+      })();
+    });
+
+    contenedor.querySelectorAll<HTMLFormElement>('[data-producto-id]').forEach((formulario) => {
+      formulario.addEventListener('submit', (evento) => {
+        evento.preventDefault();
+        const datos = leerProductoFormulario(formulario);
+        if (datos.precioCentavos === null) {
+          toast('Escriba un precio válido, por ejemplo 18.50.', 'error');
+          return;
+        }
+
+        void (async () => {
+          try {
+            await api.adminActualizarProducto(token!, Number(formulario.dataset.productoId), {
+              categoriaId: datos.categoriaId,
+              nombre: datos.nombre,
+              unidad: datos.unidad,
+              precioCentavos: datos.precioCentavos!,
+              activo: datos.activo,
+              orden: datos.orden,
+            });
+            await recargar();
+            render();
+            toast('Producto guardado.');
+          } catch (excepcion) {
+            manejarError(excepcion);
+          }
+        })();
+      });
+    });
+  }
+
+  function conectarPlantillas(): void {
+    contenedor.querySelector('#nueva-plantilla')?.addEventListener('click', () => {
+      const primerProducto = productos[0];
+      edicionPlantilla = {
+        id: null,
+        nombre: '',
+        activa: true,
+        orden: 0,
+        componentes: primerProducto ? [{ productoId: primerProducto.id, cantidad: 1 }] : [],
+      };
+      render();
+    });
+
+    contenedor.querySelectorAll<HTMLButtonElement>('[data-editar-plantilla]').forEach((boton) => {
+      boton.addEventListener('click', () => {
+        const plantilla = plantillas.find((p) => p.id === Number(boton.dataset.editarPlantilla));
+        if (!plantilla) {
+          return;
+        }
+
+        edicionPlantilla = {
+          id: plantilla.id,
+          nombre: plantilla.nombre,
+          activa: plantilla.activa,
+          orden: plantilla.orden,
+          componentes: plantilla.componentes.map((c) => ({
+            productoId: c.productoId,
+            cantidad: c.cantidad,
+          })),
+        };
+        render();
+      });
+    });
+
+    contenedor.querySelectorAll<HTMLButtonElement>('[data-eliminar-plantilla]').forEach((boton) => {
+      boton.addEventListener('click', () => {
+        const id = Number(boton.dataset.eliminarPlantilla);
+        if (!window.confirm('¿Eliminar esta plantilla de plato rápido?')) {
+          return;
+        }
+
+        void (async () => {
+          try {
+            await api.adminEliminarPlantilla(token!, id);
+            await recargar();
+            render();
+            toast('Plantilla eliminada.');
+          } catch (excepcion) {
+            manejarError(excepcion);
+          }
+        })();
+      });
+    });
+
+    const editor = contenedor.querySelector<HTMLFormElement>('#editor-plantilla');
+    if (!editor || !edicionPlantilla) {
+      return;
+    }
+
+    const nombre = contenedor.querySelector<HTMLInputElement>('#plantilla-nombre');
+    const orden = contenedor.querySelector<HTMLInputElement>('#plantilla-orden');
+    const activa = contenedor.querySelector<HTMLInputElement>('#plantilla-activa');
+    nombre?.addEventListener('input', () => {
+      if (edicionPlantilla) edicionPlantilla.nombre = nombre.value;
+    });
+    orden?.addEventListener('input', () => {
+      if (edicionPlantilla) edicionPlantilla.orden = Number.parseInt(orden.value, 10) || 0;
+    });
+    activa?.addEventListener('change', () => {
+      if (edicionPlantilla) edicionPlantilla.activa = activa.checked;
+    });
+
+    contenedor.querySelectorAll<HTMLSelectElement>('[data-componente-producto]').forEach((select) => {
+      select.addEventListener('change', () => {
+        if (!edicionPlantilla) return;
+        const indice = Number(select.dataset.componenteProducto);
+        const componente = edicionPlantilla.componentes[indice];
+        if (componente) componente.productoId = Number(select.value);
+      });
+    });
+
+    contenedor.querySelectorAll<HTMLInputElement>('[data-componente-cantidad]').forEach((entrada) => {
+      entrada.addEventListener('input', () => {
+        if (!edicionPlantilla) return;
+        const indice = Number(entrada.dataset.componenteCantidad);
+        const componente = edicionPlantilla.componentes[indice];
+        if (componente) componente.cantidad = Number.parseInt(entrada.value, 10) || 0;
+      });
+    });
+
+    contenedor.querySelectorAll<HTMLButtonElement>('[data-quitar-componente]').forEach((boton) => {
+      boton.addEventListener('click', () => {
+        if (!edicionPlantilla) return;
+        edicionPlantilla.componentes.splice(Number(boton.dataset.quitarComponente), 1);
+        render();
+      });
+    });
+
+    contenedor.querySelector('#agregar-componente')?.addEventListener('click', () => {
+      if (!edicionPlantilla) return;
+      const usados = new Set(edicionPlantilla.componentes.map((c) => c.productoId));
+      const disponible = productos.find((p) => !usados.has(p.id));
+      if (!disponible) {
+        toast('Todos los productos ya están en la plantilla.', 'error');
+        return;
+      }
+
+      edicionPlantilla.componentes.push({ productoId: disponible.id, cantidad: 1 });
+      render();
+    });
+
+    contenedor.querySelector('#cancelar-plantilla')?.addEventListener('click', () => {
+      edicionPlantilla = null;
+      render();
+    });
+
+    editor.addEventListener('submit', (evento) => {
+      evento.preventDefault();
+      if (!edicionPlantilla) return;
+      if (!edicionPlantilla.nombre.trim()) {
+        toast('Escriba el nombre de la plantilla.', 'error');
+        return;
+      }
+
+      const componentes = edicionPlantilla.componentes;
+      if (componentes.length === 0) {
+        toast('Agregue al menos un componente.', 'error');
+        return;
+      }
+
+      if (componentes.some((c) => c.productoId <= 0 || c.cantidad < 1 || c.cantidad > 99)) {
+        toast('Revise los productos y cantidades de la plantilla.', 'error');
+        return;
+      }
+
+      if (new Set(componentes.map((c) => c.productoId)).size !== componentes.length) {
+        toast('No repita el mismo producto en la plantilla.', 'error');
+        return;
+      }
+
+      const datos: GuardarPlantilla = {
+        nombre: edicionPlantilla.nombre.trim(),
+        activa: edicionPlantilla.activa,
+        orden: edicionPlantilla.orden,
+        componentes: componentes.map((c) => ({ productoId: c.productoId, cantidad: c.cantidad })),
+      };
+
+      void (async () => {
+        try {
+          if (edicionPlantilla?.id === null) {
+            await api.adminCrearPlantilla(token!, datos);
+            toast('Plantilla creada.');
+          } else if (edicionPlantilla) {
+            await api.adminActualizarPlantilla(token!, edicionPlantilla.id, datos);
+            toast('Plantilla guardada.');
+          }
+
+          edicionPlantilla = null;
+          await recargar();
+          render();
+        } catch (excepcion) {
+          manejarError(excepcion);
+        }
+      })();
+    });
+  }
+
+  function conectarServidor(): void {
+    contenedor.querySelector('#actualizar-admin')?.addEventListener('click', () => {
+      void (async () => {
+        await recargar();
+        render();
+        toast('Estado actualizado.');
+      })();
+    });
+
+    contenedor.querySelector('#respaldar-ahora')?.addEventListener('click', () => {
+      void (async () => {
+        try {
+          respaldo = await api.adminRespaldo(token!);
+          await recargar();
+          render();
+          toast('Respaldo creado.');
+        } catch (excepcion) {
+          manejarError(excepcion);
+        }
+      })();
+    });
+
+    contenedor.querySelector('#probar-impresion')?.addEventListener('click', () => {
+      void (async () => {
+        try {
+          const enviada = await api.adminPruebaImpresion(token!, 'ticket');
+          prueba = {
+            idPrueba: enviada.idPrueba,
+            tipo: 'ticket',
+            estado: enviada.estado,
+            idTransporte: enviada.idTransporte,
+            mensaje: null,
+            observaciones: [],
+            fechaCreacion: new Date().toISOString(),
+            fechaActualizacion: new Date().toISOString(),
+          };
+          render();
+          iniciarPollPrueba(enviada.idPrueba);
+        } catch (excepcion) {
+          manejarError(excepcion);
+        }
+      })();
+    });
+  }
+
+  function iniciarPollPrueba(idPrueba: string): void {
+    detenerPollPrueba();
+    const inicio = Date.now();
+    temporizadorPrueba = window.setInterval(() => {
+      if (!token || limpiado) {
+        detenerPollPrueba();
+        return;
+      }
+
+      void (async () => {
+        try {
+          prueba = await api.adminPruebaEstado(token!, idPrueba);
+          render();
+          if (prueba.estado !== 'ENVIADO' || Date.now() - inicio > 45000) {
+            detenerPollPrueba();
+          }
+        } catch (excepcion) {
+          detenerPollPrueba();
+          manejarError(excepcion);
+        }
+      })();
+    }, 1500);
+  }
+
+  if (token) {
+    mostrarCargando(contenedor, 'Cargando administración…');
+    await recargar();
+  }
+
+  render();
+
+  return () => {
+    limpiado = true;
+    detenerPollPrueba();
+  };
 }

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Comedor.Api.Configuracion;
 using Comedor.Api.Data;
 using Comedor.Api.Endpoints;
+using Comedor.Api.Middleware;
 using Comedor.Api.Services;
 using Comedor.Printing;
 using Comedor.Printing.Transports;
@@ -155,6 +156,11 @@ builder.Services.AddScoped<PrintRecoveryService>();
 builder.Services.AddScoped<InicializadorBaseDatos>();
 builder.Services.AddHostedService<PrintQueueService>();
 
+builder.Services.AddSingleton<AdminSessionStore>();
+builder.Services.AddScoped<AdminAuthService>();
+builder.Services.AddScoped<BackupService>();
+builder.Services.AddHostedService<BackupBackgroundService>();
+
 builder.Services.ConfigureHttpJsonOptions(opciones =>
 {
     opciones.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -206,11 +212,14 @@ if (hayPwa)
     app.UseStaticFiles();
 }
 
+app.UseMiddleware<AdminAuthMiddleware>();
+
 app.MapSalud();
 app.MapCatalogoEndpoints();
 app.MapComandasEndpoints();
 app.MapReportesEndpoints();
 app.MapImpresionEndpoints(app.Configuration.GetValue<bool>("Printing:EnableTestEndpoints"));
+app.MapAdminEndpoints();
 
 app.Map(
     "/api/{**resto}",
