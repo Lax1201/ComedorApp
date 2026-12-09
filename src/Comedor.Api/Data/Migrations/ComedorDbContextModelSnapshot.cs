@@ -254,6 +254,14 @@ namespace Comedor.Api.Data.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("OpcionesPreparacion")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("OpcionesPreparacionJson")
+                        .HasDefaultValueSql("'[]'");
+
                     b.Property<int>("Orden")
                         .HasColumnType("INTEGER");
 

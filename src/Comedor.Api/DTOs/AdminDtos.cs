@@ -12,7 +12,8 @@ public sealed record GuardarProductoSolicitud(
     string? Unidad,
     long PrecioCentavos,
     bool Activo,
-    int Orden);
+    int Orden,
+    IReadOnlyList<string>? OpcionesPreparacion = null);
 
 public sealed record ComponentePlantillaSolicitud(int ProductoId, int Cantidad);
 

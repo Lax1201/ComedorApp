@@ -97,11 +97,13 @@ public sealed class AdminApiTests
                 precioCentavos = 1234,
                 activo = true,
                 orden = 1,
+                opcionesPreparacion = new[] { "Frío", "Caliente" },
             }));
         Assert.Equal(HttpStatusCode.Created, crearProducto.StatusCode);
         var producto = await crearProducto.Content.ReadFromJsonAsync<ProductoDto>(PruebasHttp.Json);
         Assert.NotNull(producto);
         Assert.Equal(1234, producto!.PrecioCentavos);
+        Assert.Equal(new[] { "Frío", "Caliente" }, producto.OpcionesPreparacion);
 
         var actualizarProducto = await client.SendAsync(PruebasHttp.ConToken(
             HttpMethod.Put,
@@ -115,11 +117,16 @@ public sealed class AdminApiTests
                 precioCentavos = 2345,
                 activo = true,
                 orden = 1,
+                opcionesPreparacion = new[] { "Frío", "Caliente", "Tibio" },
             }));
         Assert.Equal(HttpStatusCode.OK, actualizarProducto.StatusCode);
 
         var publicos = await client.GetFromJsonAsync<ProductoDto[]>("/api/productos", PruebasHttp.Json);
         Assert.Contains(publicos!, p => p.Id == producto.Id && p.PrecioCentavos == 2345);
+        Assert.Contains(
+            publicos!,
+            p => p.Id == producto.Id
+                 && p.OpcionesPreparacion.SequenceEqual(new[] { "Frío", "Caliente", "Tibio" }));
 
         var crearPlantilla = await client.SendAsync(PruebasHttp.ConToken(
             HttpMethod.Post,
@@ -152,6 +159,7 @@ public sealed class AdminApiTests
                 precioCentavos = 2345,
                 activo = false,
                 orden = 1,
+                opcionesPreparacion = new[] { "Frío", "Caliente", "Tibio" },
             }));
         Assert.Equal(HttpStatusCode.OK, desactivar.StatusCode);
 

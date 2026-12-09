@@ -18,5 +18,11 @@ public sealed class Producto
 
     public int Orden { get; set; }
 
+    /// <summary>
+    /// Preparaciones obligatorias que debe elegir el cliente (por ejemplo "Revuelto").
+    /// Vacío cuando el producto no requiere selección.
+    /// </summary>
+    public List<string> OpcionesPreparacion { get; set; } = [];
+
     public List<PlantillaPedidoDetalle> PlantillaDetalles { get; set; } = [];
 }

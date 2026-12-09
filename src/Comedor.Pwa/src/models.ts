@@ -32,6 +32,7 @@ export interface Producto {
   precioCentavos: number;
   activo: boolean;
   orden: number;
+  opcionesPreparacion: string[];
 }
 
 export interface ComponentePlantilla {
@@ -211,6 +212,7 @@ export interface GuardarProducto {
   precioCentavos: number;
   activo: boolean;
   orden: number;
+  opcionesPreparacion: string[];
 }
 
 export interface ComponentePlantillaSolicitud {

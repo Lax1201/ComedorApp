@@ -46,6 +46,9 @@ public static class CatalogoEndpoints
                     .OrderBy(p => p.Categoria!.Orden)
                     .ThenBy(p => p.Orden)
                     .ThenBy(p => p.Nombre)
+                    .ToListAsync(ct);
+
+                return Results.Ok(productos
                     .Select(p => new ProductoDto(
                         p.Id,
                         p.CategoriaId,
@@ -54,10 +57,9 @@ public static class CatalogoEndpoints
                         p.Unidad,
                         p.PrecioCentavos,
                         p.Activo,
-                        p.Orden))
-                    .ToListAsync(ct);
-
-                return Results.Ok(productos);
+                        p.Orden,
+                        p.OpcionesPreparacion))
+                    .ToArray());
             });
 
         app.MapGet(

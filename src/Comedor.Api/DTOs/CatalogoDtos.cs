@@ -10,7 +10,8 @@ public sealed record ProductoDto(
     string Unidad,
     long PrecioCentavos,
     bool Activo,
-    int Orden);
+    int Orden,
+    IReadOnlyList<string> OpcionesPreparacion);
 
 public sealed record ComponentePlantillaDto(
     int ProductoId,

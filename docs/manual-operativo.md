@@ -147,9 +147,14 @@ Los datos están en `C:\ProgramData\Comedor\`:
 1. En Inicio toque **PARA AQUÍ** o **PARA LLEVAR**.
 2. Escriba el **nombre del cliente**. Es obligatorio.
 3. Use las categorías como filtros y toque los productos para agregarlos.
+   Si el producto tiene **opciones de preparación**, la app pide elegir una antes de agregarlo
+   (por ejemplo, huevos revueltos o enteros). Sin elegir una opción no se agrega la línea.
 4. Puede usar un **plato rápido**; sus componentes se agregan como productos individuales.
+   Si un componente tiene opciones de preparación, se piden en orden. **Cancelar** cancela
+   todo el plato rápido y no agrega ninguno de sus componentes.
 5. La **orden actual** se mantiene visible arriba en móvil (o a la derecha en escritorio).
-   Ajuste cantidades con − / +; al bajar de 1 a 0 el artículo se elimina.
+   La preparación elegida aparece debajo del producto en la orden y se imprime bajo la línea
+   del ticket de cocina. Ajuste cantidades con − / +; al bajar de 1 a 0 el artículo se elimina.
 6. Revise el **Total** en el pie del panel y toque **Confirmar pedido** una sola vez.
    El botón se deshabilita mientras envía.
 7. Si falta el nombre, la app lo avisa y lleva el foco al campo correspondiente.
@@ -242,8 +247,10 @@ En Inicio, enlace **Administración**.
 - Tras 5 intentos fallidos, la administración bloquea nuevos intentos durante 5 minutos.
 - La sesión dura 30 minutos y se cierra al tocar **Salir** o al expirar.
 - Secciones:
-  - **Productos:** crear, cambiar nombre, categoría, unidad, precio, orden y activo/inactivo.
-    Un producto nunca se elimina físicamente.
+  - **Productos:** crear, cambiar nombre, categoría, unidad, precio, orden, activo/inactivo y
+    **opciones de preparación** (separadas por coma, máximo 12 opciones de 40 caracteres cada
+    una). Si el producto tiene opciones, el pedido exige elegir una. Un producto nunca se
+    elimina físicamente.
   - **Categorías:** crear, editar, activar/desactivar o eliminar si no tiene productos.
   - **Platos rápidos:** crear/editar plantillas con productos y cantidades; activar/desactivar.
   - **Servidor:** versión, tiempo en línea, tamaño de la base, cola, salud de la impresora,
@@ -382,6 +389,10 @@ Marque y anote resultados:
 - [ ] Instalar la PWA en la pantalla de inicio del Android.
 - [ ] Confirmar que el nombre local (DNS del router) y/o la IP reservada funcionan desde el Android.
 - [ ] Registrar y **imprimir un pedido real desde la PWA**; verificar tildes, ñ, corte y total.
+- [ ] Elegir un producto con **opciones de preparación**, comprobar el modal táctil, que no abra
+      el teclado y que la opción aparezca en la orden y bajo la línea del ticket de cocina.
+- [ ] Intentar un **plato rápido con un componente que tenga opciones**, cancelar el modal y
+      comprobar que no se agregó ningún componente del plato.
 - [ ] Escenario **sin papel**: observar el estado y el mensaje; corregir y reimprimir manualmente.
 - [ ] Escenario **tapa abierta**: observar el estado; cerrar y verificar.
 - [ ] Escenario **USB desconectado**: observar el estado; reconectar.

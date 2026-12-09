@@ -22,10 +22,11 @@ Android (PWA) → HTTPS (red local) → API ASP.NET Core 10 (laptop)
 ```
 
 - **`Comedor.Printing`**: ESC/POS, tickets, transportes Windows/File/Fake y monitor de trabajos.
-- **`Comedor.Api`**: catálogo, comandas con idempotencia, numeración diaria, pagos, reportes,
-  cola persistente, administración con PIN, respaldos y hosting de la PWA.
+- **`Comedor.Api`**: catálogo con opciones de preparación obligatorias, comandas con
+  idempotencia, numeración diaria, pagos, reportes, cola persistente, administración con PIN,
+  respaldos y hosting de la PWA.
 - **`Comedor.Pwa`**: PWA vanilla TypeScript con Vite, service worker y pantallas de pedido,
-  órdenes, ventas y administración.
+  selección de preparación, órdenes, ventas y administración.
 - **`Comedor.PrintSpike`**: herramienta de diagnóstico de impresión de la Fase 1; se conserva.
 
 ## Estructura
@@ -97,7 +98,7 @@ O todo junto:
 powershell -ExecutionPolicy Bypass -File scripts\verificar-todo.ps1
 ```
 
-Pruebas actuales: **76 pruebas .NET** (49 de impresión + 27 de API) y **22 pruebas PWA**.
+Pruebas actuales: **77 pruebas .NET** (49 de impresión + 28 de API) y **23 pruebas PWA**.
 
 ### Ejecutar en desarrollo
 

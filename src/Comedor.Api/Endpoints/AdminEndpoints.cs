@@ -186,6 +186,7 @@ public static class AdminEndpoints
                     PrecioCentavos = solicitud.PrecioCentavos,
                     Activo = solicitud.Activo,
                     Orden = solicitud.Orden,
+                    OpcionesPreparacion = NormalizarOpcionesPreparacion(solicitud.OpcionesPreparacion),
                 };
 
                 db.Productos.Add(producto);
@@ -227,6 +228,7 @@ public static class AdminEndpoints
                 producto.PrecioCentavos = solicitud.PrecioCentavos;
                 producto.Activo = solicitud.Activo;
                 producto.Orden = solicitud.Orden;
+                producto.OpcionesPreparacion = NormalizarOpcionesPreparacion(solicitud.OpcionesPreparacion);
                 await db.SaveChangesAsync(ct);
                 await db.Entry(producto).Reference(p => p.Categoria).LoadAsync(ct);
 
@@ -532,7 +534,38 @@ public static class AdminEndpoints
             return ApiHttp.Problema(400, "Solicitud inválida", "El orden debe estar entre 0 y 100000.");
         }
 
+        var opciones = NormalizarOpcionesPreparacion(solicitud.OpcionesPreparacion);
+        if (opciones.Count > 12)
+        {
+            return ApiHttp.Problema(
+                400,
+                "Solicitud inválida",
+                "Un producto no puede tener más de 12 opciones de preparación.");
+        }
+
+        if (opciones.Any(opcion => opcion.Length > 40))
+        {
+            return ApiHttp.Problema(
+                400,
+                "Solicitud inválida",
+                "Cada opción de preparación debe tener 40 caracteres como máximo.");
+        }
+
         return null;
+    }
+
+    private static List<string> NormalizarOpcionesPreparacion(IReadOnlyList<string>? opciones)
+    {
+        if (opciones is null)
+        {
+            return [];
+        }
+
+        return opciones
+            .Select(opcion => (opcion ?? string.Empty).Trim())
+            .Where(opcion => opcion.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     private static async Task<IResult?> ValidarPlantillaAsync(
@@ -596,7 +629,8 @@ public static class AdminEndpoints
             producto.Unidad,
             producto.PrecioCentavos,
             producto.Activo,
-            producto.Orden);
+            producto.Orden,
+            producto.OpcionesPreparacion);
     }
 
     private static PlantillaDto MapearPlantilla(PlantillaPedido plantilla)

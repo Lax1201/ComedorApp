@@ -154,6 +154,7 @@ public sealed class ComandaService
                 .Where(p => idsProductos.Contains(p.Id))
                 .ToDictionaryAsync(p => p.Id, ct);
 
+            var lineasValidadas = new List<LineaNormalizada>(lineas.Count);
             foreach (var linea in lineas)
             {
                 if (!productos.TryGetValue(linea.ProductoId, out var producto))
@@ -165,6 +166,35 @@ public sealed class ComandaService
                 {
                     return Error(400, "Solicitud inválida", $"El producto '{producto.Nombre}' no está disponible.");
                 }
+
+                var observacion = linea.Observaciones;
+                if (producto.OpcionesPreparacion.Count > 0)
+                {
+                    if (string.IsNullOrWhiteSpace(observacion))
+                    {
+                        return Error(
+                            400,
+                            "Preparación requerida",
+                            $"El producto '{producto.Nombre}' requiere elegir una preparación: " +
+                            $"{string.Join(", ", producto.OpcionesPreparacion)}.");
+                    }
+
+                    var opcion = producto.OpcionesPreparacion
+                        .FirstOrDefault(o => string.Equals(o, observacion, StringComparison.OrdinalIgnoreCase));
+
+                    if (opcion is null)
+                    {
+                        return Error(
+                            400,
+                            "Preparación inválida",
+                            $"La preparación '{observacion}' no es válida para '{producto.Nombre}'. " +
+                            $"Opciones: {string.Join(", ", producto.OpcionesPreparacion)}.");
+                    }
+
+                    observacion = opcion;
+                }
+
+                lineasValidadas.Add(linea with { Observaciones = observacion });
             }
 
             var fechaOperativa = _reloj.FechaOperativaActual();
@@ -184,7 +214,7 @@ public sealed class ComandaService
                     huella,
                     fechaOperativa,
                     ahora,
-                    lineas,
+                    lineasValidadas,
                     productos);
 
                 await using var transaccion = await _db.Database.BeginTransactionAsync(ct);

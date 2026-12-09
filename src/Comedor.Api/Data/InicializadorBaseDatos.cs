@@ -85,8 +85,24 @@ public sealed class InicializadorBaseDatos
         var bebidas = new Categoria { Nombre = "DEMO Bebidas", Orden = 2, Activa = true };
 
         var gallopinto = new Producto { Categoria = desayunos, Nombre = "DEMO Gallopinto", Unidad = "porción", PrecioCentavos = 3500, Orden = 1 };
-        var huevos = new Producto { Categoria = desayunos, Nombre = "DEMO Huevos fritos", Unidad = "orden", PrecioCentavos = 2500, Orden = 2 };
-        var queso = new Producto { Categoria = desayunos, Nombre = "DEMO Queso frito", Unidad = "porción", PrecioCentavos = 3000, Orden = 3 };
+        var huevos = new Producto
+        {
+            Categoria = desayunos,
+            Nombre = "DEMO Huevos fritos",
+            Unidad = "orden",
+            PrecioCentavos = 2500,
+            Orden = 2,
+            OpcionesPreparacion = ["Revuelto", "Entero yema suave", "Entero yema dura"],
+        };
+        var queso = new Producto
+        {
+            Categoria = desayunos,
+            Nombre = "DEMO Queso frito",
+            Unidad = "porción",
+            PrecioCentavos = 3000,
+            Orden = 3,
+            OpcionesPreparacion = ["Crudo", "Frito"],
+        };
         var pan = new Producto { Categoria = desayunos, Nombre = "DEMO Pan", Unidad = "unidad", PrecioCentavos = 500, Orden = 4 };
         var cafe = new Producto { Categoria = bebidas, Nombre = "DEMO Café", Unidad = "taza", PrecioCentavos = 1500, Orden = 1 };
         var jugo = new Producto { Categoria = bebidas, Nombre = "DEMO Jugo natural", Unidad = "vaso", PrecioCentavos = 2000, Orden = 2 };

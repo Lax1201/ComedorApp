@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Comedor.Api.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace Comedor.Api.Data;
 
@@ -50,6 +52,24 @@ public sealed class ComedorDbContext : DbContext
             entidad.HasKey(p => p.Id);
             entidad.Property(p => p.Nombre).IsRequired().HasMaxLength(120);
             entidad.Property(p => p.Unidad).IsRequired().HasMaxLength(30);
+            var comparadorOpciones = new ValueComparer<List<string>>(
+                (a, b) => (a ?? new List<string>()).SequenceEqual(b ?? new List<string>()),
+                v => v.Aggregate(0, (hash, opcion) => HashCode.Combine(hash, opcion.GetHashCode(StringComparison.Ordinal))),
+                v => v.ToList());
+
+            entidad.Property(p => p.OpcionesPreparacion)
+                .HasConversion(
+                    v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
+                    v => string.IsNullOrWhiteSpace(v)
+                        ? new List<string>()
+                        : JsonSerializer.Deserialize<List<string>>(v, (JsonSerializerOptions?)null) ?? new List<string>())
+                .HasColumnName("OpcionesPreparacionJson")
+                .HasMaxLength(1000)
+                .HasDefaultValueSql("'[]'");
+
+            entidad.Property(p => p.OpcionesPreparacion)
+                .Metadata.SetValueComparer(comparadorOpciones);
+
             entidad.HasOne(p => p.Categoria)
                 .WithMany(c => c.Productos)
                 .HasForeignKey(p => p.CategoriaId)

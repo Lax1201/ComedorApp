@@ -80,6 +80,7 @@ export async function renderNuevo(
 
   let limpiado = false;
   let temporizadorPoll: number | undefined;
+  let cerrarModalActivo: (() => void) | null = null;
 
   const medirBarraSuperior = (): void => {
     const barra = document.querySelector<HTMLElement>('.barra-superior');
@@ -109,6 +110,7 @@ export async function renderNuevo(
 
   const limpiar = (): void => {
     limpiado = true;
+    cerrarModalActivo?.();
     detenerPoll();
     window.removeEventListener('resize', medirBarraSuperior);
     observadorBarra?.disconnect();
@@ -271,7 +273,7 @@ export async function renderNuevo(
       boton.addEventListener('click', () => {
         const plantilla = estado.plantillas.find((p) => p.id === Number(boton.dataset.plantilla));
         if (plantilla) {
-          agregarPlantilla(plantilla);
+          void agregarPlantilla(plantilla);
         }
       });
     });
@@ -317,7 +319,9 @@ export async function renderNuevo(
       <button type="button" class="producto-fila" data-producto="${producto.id}" aria-label="Agregar ${escapeHtml(producto.nombre)}">
         <span class="producto-fila-info">
           <strong>${escapeHtml(producto.nombre)}</strong>
-          <small>${escapeHtml(producto.unidad)}</small>
+          <small>
+            ${escapeHtml(producto.unidad)}${(producto.opcionesPreparacion ?? []).length > 0 ? ' · Elegir preparación' : ''}
+          </small>
         </span>
         <span class="producto-fila-cantidad" data-cantidad-producto="${producto.id}" aria-live="polite"></span>
         <span class="producto-fila-agregar" aria-hidden="true">+</span>
@@ -328,7 +332,7 @@ export async function renderNuevo(
       boton.addEventListener('click', () => {
         const producto = estado.productos.find((p) => p.id === Number(boton.dataset.producto));
         if (producto) {
-          agregarProducto(producto);
+          void agregarProducto(producto);
         }
       });
     });
@@ -336,32 +340,130 @@ export async function renderNuevo(
     actualizarCantidadesProductos();
   }
 
-  function agregarProducto(producto: Producto): void {
+  function elegirOpcionPreparacion(producto: Producto): Promise<string | null> {
+    cerrarModalActivo?.();
+
+    return new Promise((resolver) => {
+      const opciones = producto.opcionesPreparacion ?? [];
+      const identificador = `modal-preparacion-${producto.id}`;
+      const fondo = document.createElement('div');
+      fondo.className = 'modal-fondo';
+      fondo.innerHTML = `
+        <div class="modal-preparacion" role="dialog" aria-modal="true" aria-labelledby="${identificador}">
+          <p class="etiqueta-superior">Preparación</p>
+          <h2 id="${identificador}">${escapeHtml(producto.nombre)}</h2>
+          <p class="texto-suave">Seleccione cómo desea prepararlo.</p>
+          <div class="modal-opciones">
+            ${opciones.map((opcion, indice) => `
+              <button
+                type="button"
+                class="boton-opcion-preparacion"
+                data-opcion-preparacion="${indice}"
+              >${escapeHtml(opcion)}</button>
+            `).join('')}
+          </div>
+          <button type="button" class="boton-secundario modal-cancelar">Cancelar</button>
+        </div>
+      `;
+
+      let cerrada = false;
+      const finalizar = (opcion: string | null): void => {
+        if (cerrada) {
+          return;
+        }
+
+        cerrada = true;
+        cerrarModalActivo = null;
+        document.removeEventListener('keydown', alPresionarTecla);
+        document.body.classList.remove('modal-abierto');
+        fondo.remove();
+        resolver(opcion);
+      };
+      const cancelar = (): void => finalizar(null);
+      const alPresionarTecla = (evento: KeyboardEvent): void => {
+        if (evento.key === 'Escape') {
+          evento.preventDefault();
+          cancelar();
+        }
+      };
+
+      cerrarModalActivo = cancelar;
+      fondo.addEventListener('click', (evento) => {
+        if (evento.target === fondo) {
+          cancelar();
+        }
+      });
+      fondo.querySelectorAll<HTMLButtonElement>('[data-opcion-preparacion]').forEach((boton) => {
+        boton.addEventListener('click', () => {
+          const indice = Number(boton.dataset.opcionPreparacion);
+          finalizar(opciones[indice] ?? null);
+        });
+      });
+      fondo.querySelector<HTMLButtonElement>('.modal-cancelar')?.addEventListener('click', cancelar);
+      document.addEventListener('keydown', alPresionarTecla);
+
+      document.body.appendChild(fondo);
+      document.body.classList.add('modal-abierto');
+      fondo.querySelector<HTMLButtonElement>('[data-opcion-preparacion]')?.focus();
+    });
+  }
+
+  async function agregarProducto(producto: Producto): Promise<void> {
+    let observaciones = '';
+    if ((producto.opcionesPreparacion ?? []).length > 0) {
+      const opcion = await elegirOpcionPreparacion(producto);
+      if (limpiado || opcion === null) {
+        return;
+      }
+
+      observaciones = opcion;
+    }
+
     estado.lineas = agregarLinea(estado.lineas, {
       productoId: producto.id,
       nombre: producto.nombre,
       precioCentavos: producto.precioCentavos,
       cantidad: 1,
-      observaciones: '',
+      observaciones,
     });
     guardarSiAplica();
     actualizarTodo();
   }
 
-  function agregarPlantilla(plantilla: Plantilla): void {
+  async function agregarPlantilla(plantilla: Plantilla): Promise<void> {
+    const nuevas: LineaCarrito[] = [];
+
     for (const componente of plantilla.componentes) {
       const producto = estado.productos.find((p) => p.id === componente.productoId);
       if (!producto) {
         continue;
       }
 
-      estado.lineas = agregarLinea(estado.lineas, {
+      let observaciones = '';
+      if ((producto.opcionesPreparacion ?? []).length > 0) {
+        const opcion = await elegirOpcionPreparacion(producto);
+        if (limpiado || opcion === null) {
+          return;
+        }
+
+        observaciones = opcion;
+      }
+
+      nuevas.push({
         productoId: producto.id,
         nombre: producto.nombre,
         precioCentavos: producto.precioCentavos,
         cantidad: componente.cantidad,
-        observaciones: '',
+        observaciones,
       });
+    }
+
+    if (limpiado || nuevas.length === 0) {
+      return;
+    }
+
+    for (const linea of nuevas) {
+      estado.lineas = agregarLinea(estado.lineas, linea);
     }
 
     guardarSiAplica();
@@ -400,7 +502,12 @@ export async function renderNuevo(
     } else {
       lineasContenedor.innerHTML = estado.lineas.map((linea, indice) => `
         <div class="orden-item">
-          <span class="orden-item-nombre">${escapeHtml(linea.nombre)}</span>
+          <span class="orden-item-texto">
+            <span class="orden-item-nombre">${escapeHtml(linea.nombre)}</span>
+            ${linea.observaciones.trim()
+              ? `<small class="orden-item-observacion">${escapeHtml(linea.observaciones)}</small>`
+              : ''}
+          </span>
           <div class="control-cantidad">
             <button type="button" class="boton-cantidad" data-orden-accion="menos" data-indice="${indice}" aria-label="Quitar uno de ${escapeHtml(linea.nombre)}">−</button>
             <span aria-label="Cantidad">${linea.cantidad}</span>

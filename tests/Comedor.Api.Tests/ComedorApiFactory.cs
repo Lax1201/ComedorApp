@@ -21,6 +21,7 @@ public sealed record CatalogoPrueba(
     int ProductoB,
     int ProductoC,
     int ProductoInactivo,
+    int ProductoConOpciones,
     int PlantillaId);
 
 public sealed class ComedorApiFactory : WebApplicationFactory<Program>
@@ -158,6 +159,7 @@ public sealed class ComedorApiFactory : WebApplicationFactory<Program>
                 productos["Producto B"],
                 productos["Producto C"],
                 productos["Producto inactivo"],
+                productos["Producto con opciones"],
                 plantillaExistente);
         }
 
@@ -166,9 +168,19 @@ public sealed class ComedorApiFactory : WebApplicationFactory<Program>
         var productoB = new Producto { Categoria = categoria, Nombre = "Producto B", Unidad = "unidad", PrecioCentavos = 2500, Activo = true, Orden = 2 };
         var productoC = new Producto { Categoria = categoria, Nombre = "Producto C", Unidad = "unidad", PrecioCentavos = 500, Activo = true, Orden = 3 };
         var productoInactivo = new Producto { Categoria = categoria, Nombre = "Producto inactivo", Unidad = "unidad", PrecioCentavos = 700, Activo = false, Orden = 4 };
+        var productoConOpciones = new Producto
+        {
+            Categoria = categoria,
+            Nombre = "Producto con opciones",
+            Unidad = "unidad",
+            PrecioCentavos = 1800,
+            Activo = true,
+            Orden = 5,
+            OpcionesPreparacion = ["Revuelto", "Entero yema suave", "Entero yema dura"],
+        };
 
         db.Categorias.Add(categoria);
-        db.Productos.AddRange(productoA, productoB, productoC, productoInactivo);
+        db.Productos.AddRange(productoA, productoB, productoC, productoInactivo, productoConOpciones);
         await db.SaveChangesAsync();
 
         var plantilla = new PlantillaPedido
@@ -185,7 +197,14 @@ public sealed class ComedorApiFactory : WebApplicationFactory<Program>
         db.PlantillasPedido.Add(plantilla);
         await db.SaveChangesAsync();
 
-        return new CatalogoPrueba(categoria.Id, productoA.Id, productoB.Id, productoC.Id, productoInactivo.Id, plantilla.Id);
+        return new CatalogoPrueba(
+            categoria.Id,
+            productoA.Id,
+            productoB.Id,
+            productoC.Id,
+            productoInactivo.Id,
+            productoConOpciones.Id,
+            plantilla.Id);
     }
 
     public ComedorDbContext CrearDbContext()

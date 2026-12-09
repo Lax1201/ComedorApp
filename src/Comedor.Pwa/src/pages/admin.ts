@@ -407,6 +407,15 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
           <span>Precio (C$)</span>
           <input name="precio" inputmode="decimal" value="${aPrecio(producto.precioCentavos)}" required />
         </label>
+        <label class="campo-admin campo-opciones">
+          <span>Opciones de preparación (separadas por coma)</span>
+          <input
+            name="opcionesPreparacion"
+            maxlength="1000"
+            placeholder="Ej. Revuelto, Entero yema suave, Entero yema dura"
+            value="${escapeHtml((producto.opcionesPreparacion ?? []).join(', '))}"
+          />
+        </label>
         <label class="campo-admin campo-corto">
           <span>Orden</span>
           <input name="orden" type="number" min="0" max="100000" value="${producto.orden}" />
@@ -440,6 +449,14 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
           <label class="campo-admin">
             <span>Precio (C$)</span>
             <input name="precio" inputmode="decimal" placeholder="0.00" required />
+          </label>
+          <label class="campo-admin campo-opciones">
+            <span>Opciones de preparación (separadas por coma)</span>
+            <input
+              name="opcionesPreparacion"
+              maxlength="1000"
+              placeholder="Ej. Revuelto, Entero yema suave, Entero yema dura"
+            />
           </label>
           <label class="campo-admin campo-corto">
             <span>Orden</span>
@@ -630,6 +647,7 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
     precioCentavos: number | null;
     activo: boolean;
     orden: number;
+    opcionesPreparacion: string[];
   } {
     const datos = new FormData(formulario);
     return {
@@ -639,7 +657,23 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
       precioCentavos: aCentavos(String(datos.get('precio') ?? '')),
       activo: datos.get('activo') === 'on',
       orden: Number.parseInt(String(datos.get('orden') ?? '0'), 10) || 0,
+      opcionesPreparacion: String(datos.get('opcionesPreparacion') ?? '')
+        .split(',')
+        .map((opcion) => opcion.trim())
+        .filter((opcion) => opcion.length > 0),
     };
+  }
+
+  function validarOpcionesPreparacion(opciones: string[]): string | null {
+    if (opciones.length > 12) {
+      return 'Un producto no puede tener más de 12 opciones de preparación.';
+    }
+
+    if (opciones.some((opcion) => opcion.length > 40)) {
+      return 'Cada opción de preparación debe tener 40 caracteres como máximo.';
+    }
+
+    return null;
   }
 
   function conectarCategorias(): void {
@@ -707,6 +741,12 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
         return;
       }
 
+      const errorOpciones = validarOpcionesPreparacion(datos.opcionesPreparacion);
+      if (errorOpciones) {
+        toast(errorOpciones, 'error');
+        return;
+      }
+
       void (async () => {
         try {
           await api.adminCrearProducto(token!, {
@@ -716,6 +756,7 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
             precioCentavos: datos.precioCentavos!,
             activo: datos.activo,
             orden: datos.orden,
+            opcionesPreparacion: datos.opcionesPreparacion,
           });
           await recargar();
           render();
@@ -735,6 +776,12 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
           return;
         }
 
+        const errorOpciones = validarOpcionesPreparacion(datos.opcionesPreparacion);
+        if (errorOpciones) {
+          toast(errorOpciones, 'error');
+          return;
+        }
+
         void (async () => {
           try {
             await api.adminActualizarProducto(token!, Number(formulario.dataset.productoId), {
@@ -744,6 +791,7 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
               precioCentavos: datos.precioCentavos!,
               activo: datos.activo,
               orden: datos.orden,
+              opcionesPreparacion: datos.opcionesPreparacion,
             });
             await recargar();
             render();

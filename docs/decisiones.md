@@ -381,10 +381,12 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
 
 ### 15.9 Pruebas y verificación
 
-- Pruebas .NET: **76** (49 de impresión + 27 de API). Pruebas PWA: **22**.
+- Pruebas .NET: **77** (49 de impresión + 28 de API). Pruebas PWA: **23**.
 - Cubren: bytes ESC/POS, tickets, monitor, idempotencia concurrente, numeración, totales,
   precios históricos, recuperación al reiniciar, cola con `FakeTransport`, pago idempotente,
-  reimpresión, reportes, respaldo consistente y administración con PIN.
+  reimpresión, reportes, respaldo consistente, administración con PIN y opciones de preparación
+  obligatorias (rechazo sin opción/opción inválida, persistencia y cancelación atómica del plato
+  rápido en la PWA).
 - Prueba de humo manual: API publicada, PWA servida, login administrativo, respaldo y prueba de
   impresión; HTTPS con certificado generado y SAN verificada.
 - Pendiente de verificación **física/Android** (no se puede automatizar aquí): instalación de la
@@ -403,9 +405,17 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
   pueden aparecer dos líneas. Es la forma de no falsear subtotales históricos.
 - El reporte y los indicadores de ventas incluyen **todas las comandas de la fecha**, pagadas o
   no. El estado de pago se consulta por separado en Órdenes; no se filtra el reporte por pago.
-- Por decisión operativa, la pantalla de "Nuevo pedido" de la PWA ya no captura observaciones
-  generales ni por línea; la solicitud envía `observacionesGenerales` vacío. El backend conserva
-  ambos campos y la API sigue aceptándolos para otros clientes o integraciones futuras.
+- Por decisión operativa, la pantalla de "Nuevo pedido" de la PWA no captura observaciones
+  generales ni texto libre por línea; la solicitud envía `observacionesGenerales` vacío. Las
+  líneas usan `Observaciones` para guardar la opción de preparación obligatoria del producto.
+  El backend conserva ambos campos y la API sigue aceptándolos para otros clientes o
+  integraciones futuras.
+- Las opciones de preparación se guardan como JSON en `Productos.OpcionesPreparacionJson`
+  (máximo 1000 caracteres) y se editan en Administración separadas por coma. El backend
+  normaliza y valida (máximo 12 opciones, 40 caracteres cada una) y rechaza con HTTP 400 una
+  comanda que omita la preparación o envíe una opción no configurada. La PWA resuelve las
+  opciones de los platos rápidos desde el catálogo; si se cancela una selección, no agrega
+  ninguno de sus componentes.
 - La prueba de impresión administrativa no crea un `TrabajoImpresion` persistente; usa el
   servicio de pruebas de la Fase 1 y vive en memoria. La cola de comandas/reportes sí es
   persistente.
