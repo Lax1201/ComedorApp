@@ -8,7 +8,10 @@ public sealed record CrearComandaRequest(
     string? ObservacionesGenerales,
     string? ClaveIdempotencia,
     IReadOnlyList<CrearComandaLineaDto>? Lineas,
-    int CantidadPlatos = 1);
+    int CantidadPlatos = 1,
+    int? ClienteCreditoId = null);
+
+public sealed record PasarCreditoRequest(int? ClienteCreditoId);
 
 public sealed record CrearAdicionRequest(
     string? ClaveIdempotencia,
@@ -36,7 +39,8 @@ public sealed record ComandaResumenDto(
     string EstadoImpresion,
     DateTime FechaCreacion,
     DateTime? FechaPago,
-    bool Reutilizada = false);
+    bool Reutilizada = false,
+    int? ClienteCreditoId = null);
 
 public sealed record LineaComandaDto(
     long Id,

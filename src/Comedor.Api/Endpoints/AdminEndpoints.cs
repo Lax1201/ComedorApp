@@ -473,7 +473,157 @@ public static class AdminEndpoints
                 return Results.Ok(respaldo);
             });
 
+        app.MapGet(
+            "/api/admin/creditos/clientes",
+            async (CreditosService creditos, CancellationToken ct) =>
+            {
+                return Results.Ok(await creditos.ListarClientesAsync(soloActivos: false, ct));
+            });
+
+        app.MapPost(
+            "/api/admin/creditos/clientes",
+            async (HttpRequest http, ComedorDbContext db, CreditosService creditos, CancellationToken ct) =>
+            {
+                var (solicitud, error) = await ApiHttp.LeerJsonAsync<GuardarClienteCreditoSolicitud>(http, ct);
+                if (error is not null)
+                {
+                    return error;
+                }
+
+                var validacion = await ValidarClienteCreditoAsync(solicitud, db, null, ct);
+                if (validacion is not null)
+                {
+                    return validacion;
+                }
+
+                var cliente = new ClienteCredito
+                {
+                    Nombre = solicitud!.Nombre!.Trim(),
+                    Nota = string.IsNullOrWhiteSpace(solicitud.Nota) ? null : solicitud.Nota.Trim(),
+                    Activo = solicitud.Activo,
+                    FechaCreacion = DateTime.UtcNow,
+                };
+                db.ClientesCredito.Add(cliente);
+                await db.SaveChangesAsync(ct);
+
+                var detalle = await creditos.ObtenerClienteAsync(cliente.Id, ct);
+                return Results.Created($"/api/admin/creditos/clientes/{cliente.Id}", detalle!.Cliente);
+            });
+
+        app.MapPut(
+            "/api/admin/creditos/clientes/{id:int}",
+            async (int id, HttpRequest http, ComedorDbContext db, CreditosService creditos, CancellationToken ct) =>
+            {
+                var cliente = await db.ClientesCredito.SingleOrDefaultAsync(c => c.Id == id, ct);
+                if (cliente is null)
+                {
+                    return ApiHttp.Problema(404, "Cliente no encontrado", "No existe un cliente de crédito con ese identificador.");
+                }
+
+                var (solicitud, error) = await ApiHttp.LeerJsonAsync<GuardarClienteCreditoSolicitud>(http, ct);
+                if (error is not null)
+                {
+                    return error;
+                }
+
+                var validacion = await ValidarClienteCreditoAsync(solicitud, db, id, ct);
+                if (validacion is not null)
+                {
+                    return validacion;
+                }
+
+                cliente.Nombre = solicitud!.Nombre!.Trim();
+                cliente.Nota = string.IsNullOrWhiteSpace(solicitud.Nota) ? null : solicitud.Nota.Trim();
+                cliente.Activo = solicitud.Activo;
+                await db.SaveChangesAsync(ct);
+
+                var detalle = await creditos.ObtenerClienteAsync(cliente.Id, ct);
+                return Results.Ok(detalle!.Cliente);
+            });
+
+        app.MapPost(
+            "/api/admin/gastos/{id:guid}/anular",
+            async (Guid id, HttpRequest http, GastosService servicio, CancellationToken ct) =>
+            {
+                var (solicitud, error) = await ApiHttp.LeerJsonOpcionalAsync<AnularGastoRequest>(http, ct);
+                if (error is not null)
+                {
+                    return error;
+                }
+
+                var resultado = await servicio.AnularAsync(id, solicitud?.Motivo, ct);
+                if (resultado.Gasto is null)
+                {
+                    return ApiHttp.Problema(
+                        resultado.Codigo,
+                        resultado.Titulo ?? "No se pudo anular el gasto",
+                        resultado.Detalle ?? "Revise la solicitud.");
+                }
+
+                return Results.Ok(resultado.Gasto);
+            });
+
+        app.MapPost(
+            "/api/admin/creditos/abonos/{abonoId:guid}/anular",
+            async (Guid abonoId, HttpRequest http, CreditosService creditos, CancellationToken ct) =>
+            {
+                var (solicitud, error) = await ApiHttp.LeerJsonOpcionalAsync<AnularAbonoRequest>(http, ct);
+                if (error is not null)
+                {
+                    return error;
+                }
+
+                var resultado = await creditos.AnularAbonoAsync(abonoId, solicitud?.Motivo, ct);
+                if (resultado.Respuesta is null)
+                {
+                    return ApiHttp.Problema(
+                        resultado.Codigo,
+                        resultado.Titulo ?? "No se pudo anular el abono",
+                        resultado.Detalle ?? "Revise la solicitud.");
+                }
+
+                return Results.Ok(resultado.Respuesta);
+            });
+
         return app;
+    }
+
+    private static async Task<IResult?> ValidarClienteCreditoAsync(
+        GuardarClienteCreditoSolicitud? solicitud,
+        ComedorDbContext db,
+        int? idExcluir,
+        CancellationToken ct)
+    {
+        if (solicitud is null)
+        {
+            return ApiHttp.Problema(400, "Solicitud inválida", "El cuerpo es obligatorio.");
+        }
+
+        var nombre = solicitud.Nombre?.Trim() ?? string.Empty;
+        if (nombre.Length is < 1 or > 80 || nombre.Any(char.IsControl))
+        {
+            return ApiHttp.Problema(
+                400,
+                "Solicitud inválida",
+                "El nombre del cliente de crédito es obligatorio y debe tener entre 1 y 80 caracteres.");
+        }
+
+        var nota = solicitud.Nota?.Trim();
+        if (nota is { Length: > 150 })
+        {
+            return ApiHttp.Problema(400, "Solicitud inválida", "La nota no puede superar 150 caracteres.");
+        }
+
+        var existentes = await db.ClientesCredito
+            .AsNoTracking()
+            .Select(c => new { c.Id, c.Nombre })
+            .ToListAsync(ct);
+        if (existentes.Any(c => (idExcluir is null || c.Id != idExcluir) && string.Equals(c.Nombre, nombre, StringComparison.OrdinalIgnoreCase)))
+        {
+            return ApiHttp.Problema(409, "Cliente duplicado", "Ya existe un cliente de crédito con ese nombre.");
+        }
+
+        return null;
     }
 
     private static IResult? ValidarCategoria(GuardarCategoriaSolicitud? solicitud)

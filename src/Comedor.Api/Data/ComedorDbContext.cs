@@ -28,6 +28,12 @@ public sealed class ComedorDbContext : DbContext
 
     public DbSet<TrabajoImpresion> TrabajosImpresion => Set<TrabajoImpresion>();
 
+    public DbSet<ClienteCredito> ClientesCredito => Set<ClienteCredito>();
+
+    public DbSet<AbonoCredito> AbonosCredito => Set<AbonoCredito>();
+
+    public DbSet<GastoMiscelaneo> GastosMiscelaneos => Set<GastoMiscelaneo>();
+
     public DbSet<ConfiguracionAdministracion> ConfiguracionesAdministracion => Set<ConfiguracionAdministracion>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
@@ -116,6 +122,11 @@ public sealed class ComedorDbContext : DbContext
             entidad.Property(c => c.HuellaSolicitud).IsRequired().HasMaxLength(64);
             entidad.Property(c => c.FechaCreacion).HasConversion<UtcDateTimeConverter>();
             entidad.Property(c => c.FechaPago).HasConversion<UtcDateTimeConverter>();
+            entidad.HasOne(c => c.ClienteCredito)
+                .WithMany(cc => cc.Comandas)
+                .HasForeignKey(c => c.ClienteCreditoId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entidad.HasIndex(c => c.ClienteCreditoId);
             entidad.HasIndex(c => new { c.FechaOperativa, c.NumeroDiario }).IsUnique();
             entidad.HasIndex(c => c.ClaveIdempotencia).IsUnique();
             entidad.HasIndex(c => new { c.FechaOperativa, c.FechaCreacion });
@@ -188,8 +199,66 @@ public sealed class ComedorDbContext : DbContext
                 .WithMany(c => c.TrabajosImpresion)
                 .HasForeignKey(t => t.ComandaId)
                 .OnDelete(DeleteBehavior.Restrict);
+            entidad.HasOne(t => t.ClienteCredito)
+                .WithMany()
+                .HasForeignKey(t => t.ClienteCreditoId)
+                .OnDelete(DeleteBehavior.Restrict);
             entidad.HasIndex(t => new { t.Estado, t.FechaCreacion });
             entidad.HasIndex(t => t.ComandaId);
+            entidad.HasIndex(t => t.ClienteCreditoId);
+        });
+
+        modelBuilder.Entity<ClienteCredito>(entidad =>
+        {
+            entidad.ToTable("ClientesCredito");
+            entidad.HasKey(c => c.Id);
+            entidad.Property(c => c.Nombre).IsRequired().HasMaxLength(80);
+            entidad.Property(c => c.Nota).HasMaxLength(150);
+            entidad.Property(c => c.Activo).HasDefaultValue(true);
+            entidad.Property(c => c.FechaCreacion).HasConversion<UtcDateTimeConverter>();
+            entidad.HasIndex(c => c.Nombre).IsUnique();
+        });
+
+        modelBuilder.Entity<AbonoCredito>(entidad =>
+        {
+            entidad.ToTable("AbonosCredito");
+            entidad.HasKey(a => a.Id);
+            entidad.Property(a => a.Nota).HasMaxLength(200);
+            entidad.Property(a => a.FechaCreacion).HasConversion<UtcDateTimeConverter>();
+            entidad.Property(a => a.FechaAnulacion).HasConversion<UtcDateTimeConverter>();
+            entidad.Property(a => a.FechaOperativa).IsRequired().HasMaxLength(10);
+            entidad.Property(a => a.ClaveIdempotencia).IsRequired().HasMaxLength(100);
+            entidad.Property(a => a.HuellaSolicitud).IsRequired().HasMaxLength(64);
+            entidad.Property(a => a.MotivoAnulacion).HasMaxLength(200);
+            entidad.HasIndex(a => a.ClaveIdempotencia).IsUnique();
+            entidad.HasIndex(a => new { a.ClienteCreditoId, a.FechaCreacion });
+            entidad.HasOne(a => a.ClienteCredito)
+                .WithMany(c => c.Abonos)
+                .HasForeignKey(a => a.ClienteCreditoId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entidad.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_AbonosCredito_Monto", "MontoCentavos > 0");
+            });
+        });
+
+        modelBuilder.Entity<GastoMiscelaneo>(entidad =>
+        {
+            entidad.ToTable("GastosMiscelaneos");
+            entidad.HasKey(g => g.Id);
+            entidad.Property(g => g.FechaOperativa).IsRequired().HasMaxLength(10);
+            entidad.Property(g => g.FechaCreacion).HasConversion<UtcDateTimeConverter>();
+            entidad.Property(g => g.Concepto).IsRequired().HasMaxLength(150);
+            entidad.Property(g => g.ClaveIdempotencia).IsRequired().HasMaxLength(100);
+            entidad.Property(g => g.HuellaSolicitud).IsRequired().HasMaxLength(64);
+            entidad.Property(g => g.FechaAnulacion).HasConversion<UtcDateTimeConverter>();
+            entidad.Property(g => g.MotivoAnulacion).HasMaxLength(200);
+            entidad.HasIndex(g => g.ClaveIdempotencia).IsUnique();
+            entidad.HasIndex(g => g.FechaOperativa);
+            entidad.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_GastosMiscelaneos_Monto", "MontoCentavos > 0");
+            });
         });
 
         modelBuilder.Entity<ConfiguracionAdministracion>(entidad =>

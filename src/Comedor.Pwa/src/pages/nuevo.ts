@@ -26,6 +26,7 @@ import type {
   AdicionRespuesta,
   Borrador,
   Categoria,
+  ClienteCredito,
   ComandaResumen,
   EstadoImpresion,
   LineaCarrito,
@@ -39,7 +40,7 @@ import {
   normalizarCantidadPlatos,
 } from '../reglas';
 import { navegar, type Ruta } from '../router';
-import { badgeImpresion, escapeHtml, mostrarCargando, toast } from '../ui';
+import { badgeImpresion, badgePago, escapeHtml, mostrarCargando, toast } from '../ui';
 import {
   cerrarVistaPreviaTicket,
   mostrarVistaPreviaTicket,
@@ -54,6 +55,9 @@ interface EstadoNuevo {
   categorias: Categoria[];
   productos: Producto[];
   plantillas: Plantilla[];
+  clientesCredito: ClienteCredito[];
+  cargarCredito: boolean;
+  clienteCreditoId: number | null;
   categoriaActiva: number | null;
   resultado: ComandaResumen | null;
   resultadoAdicion: AdicionRespuesta | null;
@@ -83,6 +87,9 @@ export async function renderNuevo(
     categorias: [],
     productos: [],
     plantillas: [],
+    clientesCredito: [],
+    cargarCredito: false,
+    clienteCreditoId: null,
     categoriaActiva: null,
     resultado: null,
     resultadoAdicion: null,
@@ -104,6 +111,8 @@ export async function renderNuevo(
     estado.lineas = borradorInicial.lineas;
     estado.cantidadPlatos = borradorInicial.cantidadPlatos;
     estado.claveIdempotencia = borradorInicial.claveIdempotencia;
+    estado.clienteCreditoId = borradorInicial.clienteCreditoId ?? null;
+    estado.cargarCredito = estado.clienteCreditoId !== null;
     estado.borradorRecuperado = true;
   }
 
@@ -150,15 +159,18 @@ export async function renderNuevo(
   medirBarraSuperior();
 
   try {
-    const [categorias, productos, plantillas] = await Promise.all([
+    const [categorias, productos, plantillas, clientesCredito] = await Promise.all([
       api.categorias(),
       api.productos(),
       api.plantillas(),
+      esAdicion ? Promise.resolve([]) : api.creditosClientes(true).catch(() => []),
     ]);
 
     if (limpiado) {
       return limpiar;
     }
+
+    estado.clientesCredito = clientesCredito;
 
     if (esAdicion) {
       const detalle = await api.comanda(comandaAdicionId!);
@@ -170,7 +182,10 @@ export async function renderNuevo(
       const cantidadPlatos = normalizarCantidadPlatos(
         detalle.cantidadPlatos ?? resumen.cantidadPlatos ?? 1,
       );
-      if (resumen.estadoPago !== 'SIN_PAGAR' || cantidadPlatos !== 1) {
+      if (
+        (resumen.estadoPago !== 'SIN_PAGAR' && resumen.estadoPago !== 'A_CREDITO')
+        || cantidadPlatos !== 1
+      ) {
         contenedor.innerHTML = `
           <div class="mensaje-error">
             <strong>No se pueden agregar productos a esta comanda.</strong>
@@ -198,6 +213,14 @@ export async function renderNuevo(
       }
 
       document.title = `Adición a comanda ${String(resumen.numeroDiario).padStart(3, '0')} — Comedor`;
+    } else if (estado.cargarCredito) {
+      const cliente = estado.clientesCredito.find((c) => c.id === estado.clienteCreditoId);
+      if (cliente) {
+        estado.nombreCliente = cliente.nombre;
+      } else {
+        estado.cargarCredito = false;
+        estado.clienteCreditoId = null;
+      }
     }
 
     estado.categorias = categorias;
@@ -241,6 +264,7 @@ export async function renderNuevo(
       cantidadPlatos: estado.cantidadPlatos,
       claveIdempotencia: estado.claveIdempotencia,
       actualizadoEn: new Date().toISOString(),
+      clienteCreditoId: estado.cargarCredito ? estado.clienteCreditoId : null,
     };
   }
 
@@ -337,8 +361,25 @@ export async function renderNuevo(
               ? ''
               : `<label class="campo">
                    <span>Nombre del cliente *</span>
-                   <input id="nombre-cliente" type="text" maxlength="80" autocomplete="off" placeholder="Nombre" value="${escapeHtml(estado.nombreCliente)}" />
-                 </label>`}
+                   <input id="nombre-cliente" type="text" maxlength="80" autocomplete="off" placeholder="Nombre" value="${escapeHtml(estado.nombreCliente)}" ${estado.cargarCredito ? 'readonly' : ''} />
+                 </label>
+                 ${estado.clientesCredito.length > 0
+                   ? `<div class="credito-pedido">
+                        <label class="check-admin">
+                          <input name="cargar-credito" id="cargar-credito" type="checkbox" ${estado.cargarCredito ? 'checked' : ''} />
+                          Cargar a crédito
+                        </label>
+                        ${estado.cargarCredito
+                          ? `<label class="campo">
+                               <span>Cliente con crédito *</span>
+                               <select id="cliente-credito" required>
+                                 <option value="">Seleccione un cliente...</option>
+                                 ${estado.clientesCredito.map((cliente) => `<option value="${cliente.id}" ${cliente.id === estado.clienteCreditoId ? 'selected' : ''}>${escapeHtml(cliente.nombre)}</option>`).join('')}
+                               </select>
+                             </label>`
+                          : ''}
+                      </div>`
+                   : ''}`}
 
             ${plantillasHtml}
 
@@ -387,6 +428,26 @@ export async function renderNuevo(
     nombre?.addEventListener('input', () => {
       estado.nombreCliente = nombre.value;
       guardarSiAplica();
+    });
+
+    elemento<HTMLInputElement>('#cargar-credito')?.addEventListener('change', (evento) => {
+      const activo = (evento.currentTarget as HTMLInputElement).checked;
+      estado.cargarCredito = activo;
+      estado.clienteCreditoId = null;
+      if (activo) {
+        estado.nombreCliente = '';
+      }
+      guardarSiAplica();
+      renderFormulario();
+    });
+
+    elemento<HTMLSelectElement>('#cliente-credito')?.addEventListener('change', (evento) => {
+      const id = Number((evento.currentTarget as HTMLSelectElement).value);
+      const cliente = estado.clientesCredito.find((item) => item.id === id) ?? null;
+      estado.clienteCreditoId = cliente?.id ?? null;
+      estado.nombreCliente = cliente?.nombre ?? '';
+      guardarSiAplica();
+      renderFormulario();
     });
 
     contenedor.querySelectorAll<HTMLButtonElement>('[data-categoria]').forEach((boton) => {
@@ -787,6 +848,8 @@ export async function renderNuevo(
     estado.cantidadPlatos = 1;
     estado.claveIdempotencia = '';
     estado.borradorRecuperado = false;
+    estado.cargarCredito = false;
+    estado.clienteCreditoId = null;
 
     const nombre = elemento<HTMLInputElement>('#nombre-cliente');
     if (nombre) {
@@ -794,7 +857,7 @@ export async function renderNuevo(
     }
 
     elemento<HTMLElement>('#banner-borrador')?.remove();
-    actualizarTodo();
+    renderFormulario();
     toast('Borrador descartado.');
   }
 
@@ -811,6 +874,18 @@ export async function renderNuevo(
     if (estado.lineas.length === 0) {
       toast('La orden está vacía. Agregue un producto.', 'error');
       return;
+    }
+
+    if (estado.cargarCredito) {
+      const cliente = estado.clientesCredito.find((item) => item.id === estado.clienteCreditoId);
+      if (!estado.clienteCreditoId || !cliente) {
+        toast('Seleccione un cliente de crédito activo.', 'error');
+        const selector = elemento<HTMLSelectElement>('#cliente-credito');
+        selector?.focus();
+        return;
+      }
+
+      estado.nombreCliente = cliente.nombre;
     }
 
     if (!estado.nombreCliente.trim()) {
@@ -1075,7 +1150,7 @@ export async function renderNuevo(
       <section class="pagina-resultado">
         <p class="etiqueta-superior">${escapeHtml(etiquetaTipo(resultado.tipoPedido))}</p>
         <h1>Comanda ${String(resultado.numeroDiario).padStart(3, '0')}</h1>
-        <p class="texto-suave">${escapeHtml(resultado.nombreCliente)} · ${formatearCordobas(resultado.totalCentavos)}</p>
+        <p class="texto-suave">${escapeHtml(resultado.nombreCliente)} · ${formatearCordobas(resultado.totalCentavos)} ${badgePago(resultado.estadoPago)}</p>
         <p class="texto-suave pequeno">${formatearFechaHora(resultado.fechaCreacion)}</p>
 
         ${resultado.reutilizada

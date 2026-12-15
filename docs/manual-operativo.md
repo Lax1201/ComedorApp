@@ -145,7 +145,9 @@ Los datos están en `C:\ProgramData\Comedor\`:
 ## 2. Registrar un pedido
 
 1. En Inicio toque **PARA AQUÍ** o **PARA LLEVAR**.
-2. Escriba el **nombre del cliente**. Es obligatorio.
+2. Escriba el **nombre del cliente**. Es obligatorio. Si el pedido es **a cuenta de crédito**,
+   marque **Cargar a crédito** y elija un cliente activo de la lista autorizada; la app rellena el
+   nombre oficial y no permite escribir un nombre libre para crédito.
 3. Use las categorías como filtros y toque los productos para agregarlos.
    Si el producto tiene **opciones de preparación**, la app pide elegir una antes de agregarlo
    (por ejemplo, huevos revueltos o enteros). Sin elegir una opción no se agrega la línea.
@@ -202,7 +204,7 @@ existe.
 
 **Órdenes** muestra por defecto las comandas de la fecha operativa actual.
 
-- Filtre por **pagadas / sin pagar**.
+- Filtre por **pagadas / sin pagar / a crédito**.
 - Busque por **número** o por **nombre**. La búsqueda por texto o número revisa todas las fechas.
 - Toque una comanda para ver:
   - Cliente, tipo, fecha, total.
@@ -215,19 +217,23 @@ existe.
   es `VERIFICADO` o `RESULTADO_INCIERTO`; en este último caso puede que el ticket ya haya salido.
   La reimpresión lleva la marca **REIMPRESIÓN**.
 - **Ver ticket**: muestra la vista previa del ticket de cocina sin usar la impresora.
-- **Agregar productos**: aparece solo si la comanda está **SIN PAGAR** y tiene **un solo plato**.
-  Abre Nuevo pedido en modo adición; los productos nuevos se envían a cocina en un ticket
-  exclusivo de la ronda (`ADICIÓN #2`, `ADICIÓN A COCINA`), sin repetir los artículos originales.
-  Las líneas ya enviadas no se editan; en pedidos para llevar no se vuelve a cobrar empaque.
-  Cada línea agregada aparece en el detalle con la etiqueta `Adición #N`.
+- **Pasar a crédito**: aparece en comandas **SIN PAGAR**. Exige elegir un cliente activo de la
+  lista autorizada; la comanda pasa a `A_CREDITO` (badge azul `CRÉDITO`) y se carga a esa cuenta.
+- **Agregar productos**: aparece si la comanda está **SIN PAGAR** o **A_CREDITO** y tiene
+  **un solo plato**. Abre Nuevo pedido en modo adición; los productos nuevos se envían a cocina en
+  un ticket exclusivo de la ronda (`ADICIÓN #2`, `ADICIÓN A COCINA`), sin repetir los artículos
+  originales. Las líneas ya enviadas no se editan; en pedidos para llevar no se vuelve a cobrar
+  empaque. Cada línea agregada aparece en el detalle con la etiqueta `Adición #N`. Si la comanda
+  es a crédito, el total agregado aumenta automáticamente el saldo del cliente.
 - **Copiar a nuevo pedido**: precarga los productos activos de la comanda (divididos entre
   `cantidadPlatos`) en Nuevo pedido, deja el nombre vacío y avisa si algún producto ya no está
   activo. No modifica la comanda original.
 
 No existen controles para editar ni cancelar líneas de una comanda confirmada. Si la comanda ya
 está pagada, tiene varios platos o el cliente quiere algo distinto, se registra una **nueva
-comanda**. Las adiciones solo aplican a comandas `SIN_PAGAR` de un plato y pueden hacerse en
-varias rondas sucesivas; cada una conserva su propia clave de idempotencia y su propio ticket.
+comanda**. Las adiciones solo aplican a comandas `SIN_PAGAR` o `A_CREDITO` de un plato y pueden
+hacerse en varias rondas sucesivas; cada una conserva su propia clave de idempotencia y su propio
+ticket.
 
 ### Si una impresión falla
 
@@ -263,6 +269,54 @@ Get-Printer -Name "AON PR-200" | Format-List Name, PrinterStatus, JobCount
 **Imprimir reporte** envía un `TrabajoImpresion` de tipo `REPORTE_DIARIO` a la misma impresora.
 No crea órdenes. La impresión es manual y no se declara impresa hasta verificar el ticket.
 
+Si hubo movimiento de crédito en la fecha se muestran además **Vendido a crédito** y **Abonos
+cobrados hoy**.
+
+Siempre se muestran **Gastos del día** y **Neto (Ventas - Gastos)**; los gastos vigentes de la
+fecha aparecen listados debajo de los productos vendidos. El ticket del reporte incluye la
+sección `GASTOS DEL DÍA`, `TOTAL GASTOS` y `NETO (VENTAS - GASTOS)` solo cuando hay gastos
+vigentes.
+
+---
+
+## 4.1. Créditos
+
+En Inicio, enlace **Créditos**. Muestra los clientes autorizados con su saldo pendiente actual.
+
+- **Registrar abono**: en la cuenta del cliente escriba el monto (mayor que 0 y no mayor que el
+  saldo) y una nota opcional; confirme en pantalla. No requiere PIN. Si falla la red, reintente:
+  la app reutiliza la misma clave de idempotencia y no duplica el abono.
+- **Liquidar todo**: registra un abono por el saldo pendiente completo, con confirmación explícita.
+  Al cubrirse el total, las comandas del cliente pasan automáticamente a `PAGADA` en orden FIFO.
+- **Historial**: muestra cronológicamente los cargos (con enlace a la comanda) y los abonos,
+  incluyendo los anulados.
+- **Imprimir comprobante**: botón discreto y manual; encola un ticket de resumen con el último
+  abono y el saldo actual. Nunca se imprime automáticamente.
+- **Anular abono**: requiere PIN administrativo y un motivo opcional; el abono no se borra, se
+  marca como anulado y se recalculan el saldo y los estados FIFO de las comandas.
+
+---
+
+## 4.2. Gastos misceláneos
+
+En Inicio, enlace **GASTOS** (`#/gastos`). Sirve para registrar salidas de efectivo del día sin
+pedir PIN.
+
+- **Registrar gasto**: escriba el **Concepto** (obligatorio, máximo 150 caracteres) y el
+  **Monto** (mayor que cero), o toque uno de los chips de conceptos recientes. Toque **Registrar
+  gasto**. Si falla la red, reintente con los mismos datos: la app reutiliza la misma clave de
+  idempotencia y no duplica el gasto.
+- **Fecha operativa**: por defecto muestra la fecha actual del servidor; puede cambiarla o tocar
+  **Hoy** para consultar otro día. El registro siempre queda en la fecha operativa actual del
+  servidor; no es posible registrar gastos en fechas pasadas o futuras desde la pantalla.
+- **Lista y total**: muestra cada gasto con hora, concepto y monto, y el **Total de gastos del
+  día** solo con los gastos vigentes. Los gastos anulados siguen apareciendo marcados como
+  **ANULADO** (con fecha y motivo si existen), pero no suman al total.
+- **Anular gasto**: requiere PIN administrativo y un motivo opcional. El gasto no se borra; se
+  marca como anulado y el total, Ventas del día y el reporte impreso dejan de incluirlo.
+- **Ventas del día** muestra **Gastos del día** y **Neto (Ventas - Gastos)**; el neto puede ser
+  negativo si los gastos superan las ventas del día.
+
 ---
 
 ## 5. Administración con PIN
@@ -280,6 +334,8 @@ En Inicio, enlace **Administración**.
     elimina físicamente.
   - **Categorías:** crear, editar, activar/desactivar o eliminar si no tiene productos.
   - **Platos rápidos:** crear/editar plantillas con productos y cantidades; activar/desactivar.
+  - **Créditos:** crear y editar clientes autorizados (nombre, nota, activo/inactivo). Solo los
+    clientes activos pueden recibir comandas a crédito; nunca se eliminan si tienen historial.
   - **Servidor:** versión, tiempo en línea, tamaño de la base, cola, salud de la impresora,
     último respaldo, totales del día; botones de respaldo inmediato, actualización y prueba de
     impresión (ticket protegido por PIN).
@@ -434,6 +490,13 @@ Marque y anote resultados:
 - [ ] **Restaurar un respaldo** reciente y verificar órdenes/totales.
 - [ ] **Un día completo de prueba** sin pérdida de comandas ni diferencias en totales.
 - [ ] Verificar pagos, reimpresión con advertencia, búsqueda por número/nombre y reporte diario.
+- [ ] Crear un cliente de crédito en Administración, cargar una comanda a crédito, registrar un
+      abono parcial, liquidar el saldo y verificar que las comandas pasan a `PAGADA`; luego anular
+      un abono con PIN y comprobar que el saldo y los estados se recalculan.
+- [ ] Registrar gastos del día con y sin chips, comprobar el total, la lista y las tarjetas
+      **Gastos del día** y **Neto (Ventas - Gastos)** en Ventas del día; anular uno con PIN y
+      verificar que sigue visible como anulado, que deja de sumar y que el ticket del reporte
+      muestra `GASTOS DEL DÍA`, `TOTAL GASTOS` y `NETO (VENTAS - GASTOS)` solo con gastos vigentes.
 
 Anote fecha, persona y observaciones:
 

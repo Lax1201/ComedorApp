@@ -185,6 +185,51 @@ public sealed class TicketRendererTests
     }
 
     [Fact]
+    public void TicketComprobanteCredito_ImprimeUltimoAbonoYSaldoPendiente()
+    {
+        var renderer = CrearRenderer();
+        var modelo = new TicketCreditoModelo
+        {
+            NombreCliente = "Cliente Prueba",
+            Nota = "Cuenta familiar",
+            FechaHoraLocal = new DateTime(2026, 12, 8, 18, 45, 0),
+            SaldoPendienteCentavos = 600,
+            UltimoAbonoCentavos = 400,
+            UltimoAbonoFechaHoraLocal = new DateTime(2026, 12, 8, 18, 30, 0),
+            UltimoAbonoNota = "Abono inicial",
+        };
+
+        var texto = EscPosPreview.Decodificar(renderer.TicketComprobanteCredito(modelo), "ibm858");
+
+        Assert.Contains("COMPROBANTE DE CRÉDITO", texto);
+        Assert.Contains("08/12/2026 18:45", texto);
+        Assert.Contains("Cliente: Cliente Prueba", texto);
+        Assert.Contains("Nota: Cuenta familiar", texto);
+        Assert.Contains("Último abono: C$ 4.00", texto);
+        Assert.Contains("08/12/2026 18:30", texto);
+        Assert.Contains("Abono inicial", texto);
+        Assert.Contains("SALDO PENDIENTE", texto);
+        Assert.Contains("C$ 6.00", texto);
+        Assert.Contains("FIN DEL COMPROBANTE", texto);
+    }
+
+    [Fact]
+    public void TicketComprobanteCredito_SinAbonos_IndicaSinAbonos()
+    {
+        var renderer = CrearRenderer();
+        var texto = EscPosPreview.Decodificar(
+            renderer.TicketComprobanteCredito(new TicketCreditoModelo
+            {
+                NombreCliente = "Cliente Nuevo",
+                SaldoPendienteCentavos = 2500,
+            }),
+            "ibm858");
+
+        Assert.Contains("Sin abonos registrados.", texto);
+        Assert.Contains("C$ 25.00", texto);
+    }
+
+    [Fact]
     public void PruebaTexto_IncluyeAcentosYCodePageConfigurado()
     {
         var renderer = CrearRenderer();
@@ -291,7 +336,66 @@ public sealed class TicketRendererTests
         Assert.Contains("1 x C$ 25.00 c/u", texto);
         Assert.Contains("TOTAL GENERAL", texto);
         Assert.Contains("C$ 45.00", texto);
+        Assert.DoesNotContain("GASTOS DEL DÍA", texto);
+        Assert.DoesNotContain("NETO (VENTAS - GASTOS)", texto);
         Assert.DoesNotContain("COMANDA", texto);
+    }
+
+    [Fact]
+    public void TicketReporteDiario_ConGastos_AgregaDesgloseYNeto()
+    {
+        var renderer = CrearRenderer();
+        var modelo = new TicketReporteDiarioModelo
+        {
+            FechaTexto = "07/12/2026",
+            CantidadOrdenes = 2,
+            TotalCentavos = 4500,
+            TotalGastosCentavos = 1700,
+            NetoCentavos = 2800,
+            Productos =
+            [
+                new LineaReporteDiario
+                {
+                    NombreProducto = "Pan",
+                    Cantidad = 4,
+                    PrecioUnitarioCentavos = 500,
+                    SubtotalCentavos = 2000,
+                },
+                new LineaReporteDiario
+                {
+                    NombreProducto = "Café",
+                    Cantidad = 1,
+                    PrecioUnitarioCentavos = 2500,
+                    SubtotalCentavos = 2500,
+                },
+            ],
+            Gastos =
+            [
+                new LineaGastoReporteDiario { Concepto = "Hielo", MontoCentavos = 500 },
+                new LineaGastoReporteDiario { Concepto = "Gas", MontoCentavos = 1200 },
+            ],
+        };
+
+        var texto = EscPosPreview.Decodificar(renderer.TicketReporteDiario(modelo), "ibm858");
+
+        Assert.Contains("TOTAL GENERAL", texto);
+        Assert.Contains("C$ 45.00", texto);
+        Assert.Contains("GASTOS DEL DÍA", texto);
+        Assert.Contains("Hielo", texto);
+        Assert.Contains("C$ 5.00", texto);
+        Assert.Contains("Gas", texto);
+        Assert.Contains("C$ 12.00", texto);
+        Assert.Contains("TOTAL GASTOS", texto);
+        Assert.Contains("C$ 17.00", texto);
+        Assert.Contains("NETO (VENTAS - GASTOS)", texto);
+        Assert.Contains("C$ 28.00", texto);
+        Assert.Contains("FIN DEL REPORTE", texto);
+        Assert.True(texto.IndexOf("TOTAL GENERAL", StringComparison.Ordinal)
+            < texto.IndexOf("GASTOS DEL DÍA", StringComparison.Ordinal));
+        Assert.True(texto.IndexOf("GASTOS DEL DÍA", StringComparison.Ordinal)
+            < texto.IndexOf("TOTAL GASTOS", StringComparison.Ordinal));
+        Assert.True(texto.IndexOf("TOTAL GASTOS", StringComparison.Ordinal)
+            < texto.IndexOf("NETO (VENTAS - GASTOS)", StringComparison.Ordinal));
     }
 
     [Fact]

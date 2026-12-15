@@ -8,6 +8,8 @@ import { renderInicio } from './pages/inicio';
 import { renderNuevo } from './pages/nuevo';
 import { renderOrdenes } from './pages/ordenes';
 import { renderVentas } from './pages/ventas';
+import { renderCreditos } from './pages/creditos';
+import { renderGastos } from './pages/gastos';
 import { renderAdmin } from './pages/admin';
 
 registerSW({ immediate: true });
@@ -90,6 +92,12 @@ async function renderizarRuta(): Promise<void> {
         break;
       case 'ventas':
         limpiar = await renderVentas(vista);
+        break;
+      case 'creditos':
+        limpiar = await renderCreditos(vista, ruta);
+        break;
+      case 'gastos':
+        limpiar = await renderGastos(vista);
         break;
       case 'admin':
         limpiar = await renderAdmin(vista);

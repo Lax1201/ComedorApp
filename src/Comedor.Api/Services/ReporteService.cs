@@ -84,7 +84,36 @@ public sealed class ReporteService
             .ThenBy(linea => linea.PrecioUnitarioCentavos)
             .ToArray();
 
-        return new ReporteDiarioDto(fechaOperativa, cantidadOrdenes, totalCentavos, productosOrdenados);
+        var totalCreditoGenerado = await _db.Comandas
+            .AsNoTracking()
+            .Where(c => c.FechaOperativa == fechaOperativa && c.ClienteCreditoId != null)
+            .SumAsync(c => (long?)c.TotalCentavos, ct) ?? 0;
+
+        var totalAbonosCredito = await _db.AbonosCredito
+            .AsNoTracking()
+            .Where(a => a.FechaOperativa == fechaOperativa && !a.Anulado)
+            .SumAsync(a => (long?)a.MontoCentavos, ct) ?? 0;
+
+        var gastos = await _db.GastosMiscelaneos
+            .AsNoTracking()
+            .Where(g => g.FechaOperativa == fechaOperativa && !g.Anulado)
+            .OrderBy(g => g.FechaCreacion)
+            .ThenBy(g => g.Id)
+            .Select(g => new LineaGastoReporteDto(g.Concepto, g.MontoCentavos, g.FechaCreacion))
+            .ToListAsync(ct);
+
+        var totalGastos = gastos.Sum(g => g.MontoCentavos);
+
+        return new ReporteDiarioDto(
+            fechaOperativa,
+            cantidadOrdenes,
+            totalCentavos,
+            productosOrdenados,
+            totalCreditoGenerado,
+            totalAbonosCredito,
+            gastos,
+            totalGastos,
+            totalCentavos - totalGastos);
     }
 
     public async Task<ReporteImpresionRespuesta> SolicitarImpresionAsync(

@@ -16,6 +16,7 @@ public sealed class PrintJobProcessor
     private readonly PrintJobMonitor _monitor;
     private readonly TicketRenderer _renderer;
     private readonly ReporteService _reportes;
+    private readonly CreditosService _creditos;
     private readonly RelojComedor _reloj;
     private readonly PrintSubmissionGate _puerta;
     private readonly ILogger<PrintJobProcessor> _log;
@@ -25,6 +26,7 @@ public sealed class PrintJobProcessor
         PrintJobMonitor monitor,
         TicketRenderer renderer,
         ReporteService reportes,
+        CreditosService creditos,
         RelojComedor reloj,
         PrintSubmissionGate puerta,
         ILogger<PrintJobProcessor> log)
@@ -33,6 +35,7 @@ public sealed class PrintJobProcessor
         _monitor = monitor;
         _renderer = renderer;
         _reportes = reportes;
+        _creditos = creditos;
         _reloj = reloj;
         _puerta = puerta;
         _log = log;
@@ -162,6 +165,27 @@ public sealed class PrintJobProcessor
         TrabajoImpresion trabajo,
         CancellationToken ct)
     {
+        if (trabajo.TipoImpresion == TipoImpresion.COMPROBANTE_CREDITO)
+        {
+            if (trabajo.ClienteCreditoId is not int clienteCreditoId)
+            {
+                throw new InvalidOperationException("El comprobante de crédito no tiene un cliente asociado.");
+            }
+
+            var modeloCredito = await _creditos.CrearComprobanteModeloAsync(
+                clienteCreditoId,
+                trabajo.FechaCreacion,
+                ct);
+            if (modeloCredito is null)
+            {
+                throw new InvalidOperationException("El cliente del comprobante de crédito no existe.");
+            }
+
+            return (
+                _renderer.TicketComprobanteCredito(modeloCredito),
+                $"Comprobante credito {modeloCredito.NombreCliente}");
+        }
+
         if (trabajo.TipoImpresion == TipoImpresion.REPORTE_DIARIO)
         {
             if (string.IsNullOrWhiteSpace(trabajo.FechaReporte))

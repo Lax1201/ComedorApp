@@ -26,6 +26,7 @@ describe('formato', () => {
     expect(etiquetaTipo('PARA_AQUI')).toBe('PARA AQUÍ');
     expect(etiquetaTipo('PARA_LLEVAR')).toBe('PARA LLEVAR');
     expect(etiquetaPago('SIN_PAGAR')).toBe('SIN PAGAR');
+    expect(etiquetaPago('A_CREDITO')).toBe('CRÉDITO');
     expect(etiquetaPago('PAGADA')).toBe('PAGADA');
   });
 
@@ -49,5 +50,6 @@ describe('formato', () => {
     expect(textoAdvertenciaReimpresion('VERIFICADO')).toContain('reimpresión identificada');
     expect(etiquetaTrabajoImpresion('REIMPRESION')).toBe('Reimpresión');
     expect(etiquetaTrabajoImpresion('ADICION')).toBe('Adición');
+    expect(etiquetaTrabajoImpresion('COMPROBANTE_CREDITO')).toBe('Comprobante de crédito');
   });
 });

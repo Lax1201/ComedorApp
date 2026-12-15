@@ -8,6 +8,10 @@ public sealed class TrabajoImpresion
 
     public Comanda? Comanda { get; set; }
 
+    public int? ClienteCreditoId { get; set; }
+
+    public ClienteCredito? ClienteCredito { get; set; }
+
     public int NumeroIntento { get; set; } = 1;
 
     public int NumeroRonda { get; set; } = 1;

@@ -17,6 +17,64 @@ namespace Comedor.Api.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.2");
 
+            modelBuilder.Entity("Comedor.Api.Entities.AbonoCredito", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Anulado")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ClaveIdempotencia")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ClienteCreditoId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("FechaAnulacion")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FechaCreacion")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FechaOperativa")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("HuellaSolicitud")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("MontoCentavos")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("MotivoAnulacion")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Nota")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClaveIdempotencia")
+                        .IsUnique();
+
+                    b.HasIndex("ClienteCreditoId", "FechaCreacion");
+
+                    b.ToTable("AbonosCredito", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AbonosCredito_Monto", "MontoCentavos > 0");
+                        });
+                });
+
             modelBuilder.Entity("Comedor.Api.Entities.AdicionComanda", b =>
                 {
                     b.Property<Guid>("Id")
@@ -94,6 +152,38 @@ namespace Comedor.Api.Data.Migrations
                     b.ToTable("Categorias", (string)null);
                 });
 
+            modelBuilder.Entity("Comedor.Api.Entities.ClienteCredito", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Activo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("FechaCreacion")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Nota")
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Nombre")
+                        .IsUnique();
+
+                    b.ToTable("ClientesCredito", (string)null);
+                });
+
             modelBuilder.Entity("Comedor.Api.Entities.Comanda", b =>
                 {
                     b.Property<Guid>("Id")
@@ -114,6 +204,9 @@ namespace Comedor.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("ClienteCreditoId")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("EstadoPago")
                         .IsRequired()
@@ -161,6 +254,8 @@ namespace Comedor.Api.Data.Migrations
 
                     b.HasIndex("ClaveIdempotencia")
                         .IsUnique();
+
+                    b.HasIndex("ClienteCreditoId");
 
                     b.HasIndex("FechaOperativa", "FechaCreacion");
 
@@ -251,6 +346,62 @@ namespace Comedor.Api.Data.Migrations
                             t.HasCheckConstraint("CK_DetalleComandas_Precio", "PrecioUnitarioCentavos >= 0");
 
                             t.HasCheckConstraint("CK_DetalleComandas_Subtotal", "SubtotalCentavos >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Comedor.Api.Entities.GastoMiscelaneo", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Anulado")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ClaveIdempotencia")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Concepto")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FechaAnulacion")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FechaCreacion")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FechaOperativa")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("HuellaSolicitud")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("MontoCentavos")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("MotivoAnulacion")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClaveIdempotencia")
+                        .IsUnique();
+
+                    b.HasIndex("FechaOperativa");
+
+                    b.ToTable("GastosMiscelaneos", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_GastosMiscelaneos_Monto", "MontoCentavos > 0");
                         });
                 });
 
@@ -357,6 +508,9 @@ namespace Comedor.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("ClienteCreditoId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<Guid?>("ComandaId")
                         .HasColumnType("TEXT");
 
@@ -402,11 +556,24 @@ namespace Comedor.Api.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ClienteCreditoId");
+
                     b.HasIndex("ComandaId");
 
                     b.HasIndex("Estado", "FechaCreacion");
 
                     b.ToTable("TrabajosImpresion", (string)null);
+                });
+
+            modelBuilder.Entity("Comedor.Api.Entities.AbonoCredito", b =>
+                {
+                    b.HasOne("Comedor.Api.Entities.ClienteCredito", "ClienteCredito")
+                        .WithMany("Abonos")
+                        .HasForeignKey("ClienteCreditoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ClienteCredito");
                 });
 
             modelBuilder.Entity("Comedor.Api.Entities.AdicionComanda", b =>
@@ -426,6 +593,16 @@ namespace Comedor.Api.Data.Migrations
                     b.Navigation("Comanda");
 
                     b.Navigation("TrabajoImpresion");
+                });
+
+            modelBuilder.Entity("Comedor.Api.Entities.Comanda", b =>
+                {
+                    b.HasOne("Comedor.Api.Entities.ClienteCredito", "ClienteCredito")
+                        .WithMany("Comandas")
+                        .HasForeignKey("ClienteCreditoId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ClienteCredito");
                 });
 
             modelBuilder.Entity("Comedor.Api.Entities.DetalleComanda", b =>
@@ -479,10 +656,17 @@ namespace Comedor.Api.Data.Migrations
 
             modelBuilder.Entity("Comedor.Api.Entities.TrabajoImpresion", b =>
                 {
+                    b.HasOne("Comedor.Api.Entities.ClienteCredito", "ClienteCredito")
+                        .WithMany()
+                        .HasForeignKey("ClienteCreditoId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Comedor.Api.Entities.Comanda", "Comanda")
                         .WithMany("TrabajosImpresion")
                         .HasForeignKey("ComandaId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ClienteCredito");
 
                     b.Navigation("Comanda");
                 });
@@ -490,6 +674,13 @@ namespace Comedor.Api.Data.Migrations
             modelBuilder.Entity("Comedor.Api.Entities.Categoria", b =>
                 {
                     b.Navigation("Productos");
+                });
+
+            modelBuilder.Entity("Comedor.Api.Entities.ClienteCredito", b =>
+                {
+                    b.Navigation("Abonos");
+
+                    b.Navigation("Comandas");
                 });
 
             modelBuilder.Entity("Comedor.Api.Entities.Comanda", b =>

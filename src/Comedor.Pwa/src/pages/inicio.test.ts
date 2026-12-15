@@ -71,6 +71,8 @@ describe('pantalla de inicio', () => {
       const boton = contenedor.querySelector<HTMLAnchorElement>('.boton-aqui');
       expect(boton?.getAttribute('href')).toBe('#/nuevo?tipo=PARA_AQUI');
       expect(boton?.querySelector('strong')?.textContent?.trim()).toBe('Comer aquí');
+      expect(contenedor.querySelector('.boton-acceso-secundario[href="#/creditos"]')).not.toBeNull();
+      expect(contenedor.querySelector('.boton-acceso-secundario[href="#/gastos"]')).not.toBeNull();
     } finally {
       limpiar();
     }

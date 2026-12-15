@@ -323,4 +323,144 @@ describe('detalle de orden', () => {
       limpiar();
     }
   });
+
+  it('muestra una comanda a crédito con badge azul, enlace a la cuenta y adiciones disponibles', async () => {
+    const detalle: ComandaDetalle = {
+      resumen: {
+        id: '12121212-1212-4121-8121-121212121212',
+        fechaOperativa: '2026-12-08',
+        numeroDiario: 9,
+        tipoPedido: 'PARA_AQUI',
+        nombreCliente: 'Cliente Crédito',
+        totalCentavos: 2000,
+        cargoEmpaqueCentavos: 0,
+        cantidadPlatos: 1,
+        estadoPago: 'A_CREDITO',
+        estadoImpresion: 'VERIFICADO',
+        fechaCreacion: '2026-12-08T18:00:00Z',
+        fechaPago: null,
+        reutilizada: false,
+        clienteCreditoId: 5,
+      },
+      lineas: [],
+      trabajos: [],
+      cantidadPlatos: 1,
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (entrada: RequestInfo | URL) => {
+        const url = String(entrada);
+        if (url === `/api/comandas/${detalle.resumen.id}`) {
+          return respuesta(200, detalle);
+        }
+        throw new Error(`URL inesperada en la prueba: ${url}`);
+      }),
+    );
+
+    const contenedor = document.createElement('div');
+    document.body.append(contenedor);
+    const limpiar = await renderOrdenes(contenedor, {
+      nombre: 'ordenes',
+      id: detalle.resumen.id,
+    });
+
+    try {
+      expect(contenedor.querySelector('.estado-credito')?.textContent).toBe('CRÉDITO');
+      expect(contenedor.querySelector('a[href="#/creditos/5"]')).not.toBeNull();
+      expect(contenedor.querySelector('#agregar-productos')).not.toBeNull();
+      expect(contenedor.querySelector('#pasar-credito')).toBeNull();
+      expect(contenedor.querySelector('#marcar-pagada')).toBeNull();
+    } finally {
+      limpiar();
+    }
+  });
+
+  it('permite pasar una comanda SIN_PAGAR a crédito eligiendo un cliente activo', async () => {
+    const base: ComandaDetalle = {
+      resumen: {
+        id: '13131313-1313-4131-8131-131313131313',
+        fechaOperativa: '2026-12-08',
+        numeroDiario: 10,
+        tipoPedido: 'PARA_AQUI',
+        nombreCliente: 'Cliente Mostrador',
+        totalCentavos: 1500,
+        cargoEmpaqueCentavos: 0,
+        cantidadPlatos: 1,
+        estadoPago: 'SIN_PAGAR',
+        estadoImpresion: 'VERIFICADO',
+        fechaCreacion: '2026-12-08T18:00:00Z',
+        fechaPago: null,
+        reutilizada: false,
+        clienteCreditoId: null,
+      },
+      lineas: [],
+      trabajos: [],
+      cantidadPlatos: 1,
+    };
+    const actualizada: ComandaDetalle = {
+      ...base,
+      resumen: {
+        ...base.resumen,
+        nombreCliente: 'Cliente Crédito',
+        estadoPago: 'A_CREDITO',
+        clienteCreditoId: 5,
+      },
+    };
+    const cliente = {
+      id: 5,
+      nombre: 'Cliente Crédito',
+      nota: null,
+      activo: true,
+      fechaCreacion: '2026-12-08T18:00:00Z',
+      saldoPendienteCentavos: 0,
+      ordenesPendientes: 0,
+      ultimaActividad: null,
+    };
+    let solicitudCredito: RequestInit | undefined;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(entrada);
+        if (url === `/api/comandas/${base.resumen.id}`) {
+          return respuesta(200, base);
+        }
+        if (url === '/api/creditos/clientes?activos=true') {
+          return respuesta(200, [cliente]);
+        }
+        if (url === `/api/comandas/${base.resumen.id}/credito` && init?.method === 'PUT') {
+          solicitudCredito = init;
+          return respuesta(200, actualizada);
+        }
+
+        throw new Error(`URL inesperada en la prueba: ${url}`);
+      }),
+    );
+
+    const contenedor = document.createElement('div');
+    document.body.append(contenedor);
+    const limpiar = await renderOrdenes(contenedor, {
+      nombre: 'ordenes',
+      id: base.resumen.id,
+    });
+
+    try {
+      contenedor.querySelector<HTMLButtonElement>('#pasar-credito')!.click();
+      await esperar(() => document.querySelector('#modal-cliente-credito') !== null);
+      const selector = document.querySelector<HTMLSelectElement>('#modal-cliente-credito')!;
+      selector.value = '5';
+      selector.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector<HTMLButtonElement>('#modal-confirmar-credito')!.click();
+      await esperar(() => contenedor.querySelector('.estado-credito')?.textContent === 'CRÉDITO');
+
+      expect(solicitudCredito).toBeDefined();
+      expect(JSON.parse(String(solicitudCredito!.body))).toEqual({ clienteCreditoId: 5 });
+      expect(contenedor.querySelector('#pasar-credito')).toBeNull();
+      expect(contenedor.querySelector('#agregar-productos')).not.toBeNull();
+      expect(document.querySelector('.modal-credito')).toBeNull();
+    } finally {
+      limpiar();
+    }
+  });
 });

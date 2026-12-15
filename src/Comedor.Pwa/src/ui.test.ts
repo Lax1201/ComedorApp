@@ -7,6 +7,7 @@ describe('badges', () => {
     expect(sinPagar).toContain('estado-sin-pagar');
     expect(sinPagar).not.toContain('estado-pendiente');
     expect(badgePago('PAGADA')).toContain('estado-verificado');
+    expect(badgePago('A_CREDITO')).toContain('estado-credito');
     expect(badgeImpresion('PENDIENTE')).toContain('estado-pendiente');
   });
 });

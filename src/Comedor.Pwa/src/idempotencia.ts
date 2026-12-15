@@ -42,6 +42,7 @@ export function crearBorrador(tipo: TipoPedido): Borrador {
     cantidadPlatos: 1,
     claveIdempotencia: '',
     actualizadoEn: new Date().toISOString(),
+    clienteCreditoId: null,
   };
 }
 
@@ -108,6 +109,12 @@ export function leerBorrador(): Borrador | null {
       claveIdempotencia:
         typeof datos.claveIdempotencia === 'string' ? datos.claveIdempotencia : '',
       actualizadoEn: typeof datos.actualizadoEn === 'string' ? datos.actualizadoEn : '',
+      clienteCreditoId:
+        typeof datos.clienteCreditoId === 'number'
+        && Number.isInteger(datos.clienteCreditoId)
+        && datos.clienteCreditoId > 0
+          ? datos.clienteCreditoId
+          : null,
     };
   } catch {
     return null;

@@ -23,7 +23,11 @@ export function badgeImpresion(estado: string): string {
 }
 
 export function badgePago(estado: string): string {
-  const clase = estado === 'PAGADA' ? 'estado-verificado' : 'estado-sin-pagar';
+  const clase = estado === 'PAGADA'
+    ? 'estado-verificado'
+    : estado === 'A_CREDITO'
+      ? 'estado-credito'
+      : 'estado-sin-pagar';
   return `<span class="badge ${clase}">${escapeHtml(etiquetaPago(estado))}</span>`;
 }
 

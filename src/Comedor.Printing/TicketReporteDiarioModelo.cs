@@ -10,6 +10,19 @@ public sealed class TicketReporteDiarioModelo
     public long TotalCentavos { get; set; }
 
     public IReadOnlyList<LineaReporteDiario> Productos { get; set; } = [];
+
+    public IReadOnlyList<LineaGastoReporteDiario> Gastos { get; set; } = [];
+
+    public long TotalGastosCentavos { get; set; }
+
+    public long NetoCentavos { get; set; }
+}
+
+public sealed class LineaGastoReporteDiario
+{
+    public string Concepto { get; set; } = string.Empty;
+
+    public long MontoCentavos { get; set; }
 }
 
 public sealed class LineaReporteDiario

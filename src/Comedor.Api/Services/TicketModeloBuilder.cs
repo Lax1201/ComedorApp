@@ -78,6 +78,30 @@ public static class TicketModeloBuilder
         };
     }
 
+    public static TicketCreditoModelo CrearComprobanteCredito(
+        ClienteCredito cliente,
+        long saldoPendienteCentavos,
+        AbonoCredito? ultimoAbono,
+        RelojComedor reloj,
+        DateTime fechaTrabajo)
+    {
+        ArgumentNullException.ThrowIfNull(cliente);
+        ArgumentNullException.ThrowIfNull(reloj);
+
+        return new TicketCreditoModelo
+        {
+            NombreCliente = cliente.Nombre,
+            Nota = cliente.Nota,
+            FechaHoraLocal = reloj.ConvertirALocal(fechaTrabajo),
+            SaldoPendienteCentavos = saldoPendienteCentavos,
+            UltimoAbonoCentavos = ultimoAbono?.MontoCentavos,
+            UltimoAbonoFechaHoraLocal = ultimoAbono is null
+                ? null
+                : reloj.ConvertirALocal(ultimoAbono.FechaCreacion),
+            UltimoAbonoNota = ultimoAbono?.Nota,
+        };
+    }
+
     public static TicketReporteDiarioModelo CrearReporte(ReporteDiarioDto reporte, DateOnly fecha)
     {
         ArgumentNullException.ThrowIfNull(reporte);
@@ -96,6 +120,15 @@ public static class TicketModeloBuilder
                     SubtotalCentavos = linea.SubtotalCentavos,
                 })
                 .ToArray(),
+            Gastos = (reporte.Gastos ?? [])
+                .Select(gasto => new LineaGastoReporteDiario
+                {
+                    Concepto = gasto.Concepto,
+                    MontoCentavos = gasto.MontoCentavos,
+                })
+                .ToArray(),
+            TotalGastosCentavos = reporte.TotalGastosCentavos,
+            NetoCentavos = reporte.NetoCentavos,
         };
     }
 }

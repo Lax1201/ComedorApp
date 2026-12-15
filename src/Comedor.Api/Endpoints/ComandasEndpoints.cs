@@ -134,6 +134,28 @@ public static class ComandasEndpoints
                     : Results.Ok(comanda);
             });
 
+        app.MapPut(
+            "/api/comandas/{id:guid}/credito",
+            async (Guid id, HttpRequest http, ComandaService servicio, CancellationToken ct) =>
+            {
+                var (solicitud, error) = await ApiHttp.LeerJsonAsync<PasarCreditoRequest>(http, ct);
+                if (error is not null)
+                {
+                    return error;
+                }
+
+                var resultado = await servicio.PasarACreditoAsync(id, solicitud?.ClienteCreditoId, ct);
+                if (resultado.Comanda is null)
+                {
+                    return ApiHttp.Problema(
+                        resultado.Codigo,
+                        resultado.Titulo ?? "No se pudo pasar la comanda a crédito",
+                        resultado.Detalle ?? "Revise la solicitud.");
+                }
+
+                return Results.Ok(resultado.Comanda);
+            });
+
         return app;
     }
 }

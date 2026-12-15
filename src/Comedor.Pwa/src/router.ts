@@ -5,6 +5,8 @@ export type Ruta =
   | { nombre: 'nuevo'; tipo: TipoPedido; continuarBorrador?: boolean; agregarA?: string }
   | { nombre: 'ordenes'; id?: string }
   | { nombre: 'ventas' }
+  | { nombre: 'creditos'; id?: number }
+  | { nombre: 'gastos' }
   | { nombre: 'admin' };
 
 function tipoDesde(valor: string | null): TipoPedido {
@@ -37,6 +39,17 @@ export function parsearRuta(hash: string = globalThis.location?.hash ?? ''): Rut
 
   if (partes[0] === 'ventas') {
     return { nombre: 'ventas' };
+  }
+
+  if (partes[0] === 'creditos') {
+    const id = Number(partes[1] ?? '');
+    return Number.isInteger(id) && id > 0
+      ? { nombre: 'creditos', id }
+      : { nombre: 'creditos' };
+  }
+
+  if (partes[0] === 'gastos') {
+    return { nombre: 'gastos' };
   }
 
   if (partes[0] === 'admin') {

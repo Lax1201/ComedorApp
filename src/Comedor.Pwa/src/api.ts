@@ -1,7 +1,13 @@
 import type {
+  AbonoCreditoRespuesta,
   AdicionRespuesta,
   Borrador,
   Categoria,
+  ClienteCredito,
+  ClienteCreditoDetalle,
+  ComprobanteCreditoRespuesta,
+  GastoMiscelaneo,
+  GastosDia,
   ComandaDetalle,
   ComandaResumen,
   EstadoAdmin,
@@ -10,6 +16,7 @@ import type {
   GuardarPlantilla,
   GuardarProducto,
   LineaCarrito,
+  GuardarClienteCredito,
   ListaComandas,
   LoginAdminRespuesta,
   Plantilla,
@@ -101,6 +108,7 @@ function cuerpoCrearComanda(borrador: Borrador, clave: string): string {
     nombreCliente: borrador.nombreCliente.trim(),
     observacionesGenerales: borrador.observacionesGenerales,
     cantidadPlatos: borrador.cantidadPlatos,
+    clienteCreditoId: borrador.clienteCreditoId ?? null,
     lineas: borrador.lineas.map((linea) => ({
       productoId: linea.productoId,
       cantidad: linea.cantidad,
@@ -136,6 +144,105 @@ export const api = {
       method: 'POST',
       headers: { 'Idempotency-Key': clave },
       body: cuerpoCrearComanda(borrador, clave),
+    });
+  },
+
+  pasarComandaCredito(id: string, clienteCreditoId: number): Promise<ComandaDetalle> {
+    return solicitar(`/api/comandas/${encodeURIComponent(id)}/credito`, {
+      method: 'PUT',
+      body: JSON.stringify({ clienteCreditoId }),
+    });
+  },
+
+  creditosClientes(activos = false): Promise<ClienteCredito[]> {
+    return solicitar(`/api/creditos/clientes${consulta({ activos: activos ? 'true' : undefined })}`);
+  },
+
+  creditoCliente(id: number): Promise<ClienteCreditoDetalle> {
+    return solicitar(`/api/creditos/clientes/${id}`);
+  },
+
+  registrarAbono(
+    clienteId: number,
+    datos: { montoCentavos: number; nota: string; claveIdempotencia?: string },
+    clave: string,
+  ): Promise<AbonoCreditoRespuesta> {
+    return solicitar(`/api/creditos/clientes/${clienteId}/abonos`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': clave },
+      body: JSON.stringify({
+        claveIdempotencia: datos.claveIdempotencia ?? clave,
+        montoCentavos: datos.montoCentavos,
+        nota: datos.nota,
+      }),
+    });
+  },
+
+  imprimirComprobanteCredito(clienteId: number): Promise<ComprobanteCreditoRespuesta> {
+    return solicitar(`/api/creditos/clientes/${clienteId}/imprimir`, { method: 'POST' });
+  },
+
+  adminCreditosClientes(token: string): Promise<ClienteCredito[]> {
+    return solicitar('/api/admin/creditos/clientes', { tokenAdmin: token });
+  },
+
+  adminCrearClienteCredito(token: string, datos: GuardarClienteCredito): Promise<ClienteCredito> {
+    return solicitar('/api/admin/creditos/clientes', {
+      method: 'POST',
+      tokenAdmin: token,
+      body: JSON.stringify(datos),
+    });
+  },
+
+  adminActualizarClienteCredito(
+    token: string,
+    id: number,
+    datos: GuardarClienteCredito,
+  ): Promise<ClienteCredito> {
+    return solicitar(`/api/admin/creditos/clientes/${id}`, {
+      method: 'PUT',
+      tokenAdmin: token,
+      body: JSON.stringify(datos),
+    });
+  },
+
+  adminAnularAbono(
+    token: string,
+    abonoId: string,
+    motivo: string,
+  ): Promise<AbonoCreditoRespuesta> {
+    return solicitar(`/api/admin/creditos/abonos/${encodeURIComponent(abonoId)}/anular`, {
+      method: 'POST',
+      tokenAdmin: token,
+      body: JSON.stringify({ motivo }),
+    });
+  },
+
+  gastosDia(fecha?: string): Promise<GastosDia> {
+    return solicitar(`/api/gastos${consulta({ fecha })}`);
+  },
+
+  crearGasto(
+    datos: { concepto: string; montoCentavos: number; claveIdempotencia?: string },
+    clave?: string,
+  ): Promise<GastoMiscelaneo> {
+    const claveEfectiva = clave ?? datos.claveIdempotencia ?? '';
+    return solicitar('/api/gastos', {
+      method: 'POST',
+      headers: claveEfectiva ? { 'Idempotency-Key': claveEfectiva } : {},
+      body: JSON.stringify({
+        claveIdempotencia: datos.claveIdempotencia ?? claveEfectiva,
+        concepto: datos.concepto,
+        montoCentavos: datos.montoCentavos,
+      }),
+    });
+  },
+
+  adminAnularGasto(token: string, gastoId: string, motivo: string): Promise<GastoMiscelaneo> {
+    return solicitar(`/api/admin/gastos/${encodeURIComponent(gastoId)}/anular`, {
+      method: 'POST',
+      tokenAdmin: token,
+      body: JSON.stringify({ motivo }),
     });
   },
 

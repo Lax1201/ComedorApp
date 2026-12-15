@@ -14,6 +14,10 @@ public sealed class Comanda
 
     public string? ObservacionesGenerales { get; set; }
 
+    public int? ClienteCreditoId { get; set; }
+
+    public ClienteCredito? ClienteCredito { get; set; }
+
     public DateTime FechaCreacion { get; set; } = DateTime.UtcNow;
 
     public long TotalCentavos { get; set; }

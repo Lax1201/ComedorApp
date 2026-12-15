@@ -91,6 +91,30 @@ export async function renderVentas(contenedor: HTMLElement): Promise<() => void>
          </div>`
       : '<p class="texto-suave">No hay ventas registradas para esta fecha.</p>';
 
+    const creditoGenerado = reporte?.totalCreditoGeneradoCentavos ?? 0;
+    const abonosCredito = reporte?.totalAbonosCreditoCentavos ?? 0;
+    const gastosReporte = reporte?.gastos ?? [];
+    const totalGastos = reporte?.totalGastosCentavos ?? 0;
+    const netoReporte = reporte?.netoCentavos ?? ((reporte?.totalCentavos ?? 0) - totalGastos);
+    const gastosHtml = gastosReporte.length > 0
+      ? `<div class="tabla-reporte tabla-gastos">
+           <div class="tabla-cabecera">
+             <span>Gastos del día</span>
+             <span>Monto</span>
+           </div>
+           ${gastosReporte.map((gasto) => `
+             <div class="tabla-fila tabla-fila-gasto">
+               <span>${escapeHtml(gasto.concepto)}</span>
+               <strong>${formatearCordobas(gasto.montoCentavos)}</strong>
+             </div>
+           `).join('')}
+           <div class="tabla-fila tabla-fila-gasto tabla-fila-total">
+             <strong>Total gastos</strong>
+             <strong>${formatearCordobas(totalGastos)}</strong>
+           </div>
+         </div>`
+      : '<p class="texto-suave">Sin gastos registrados para esta fecha.</p>';
+
     contenedor.innerHTML = `
       <section class="pagina-ventas">
         <div class="barra-pagina">
@@ -125,11 +149,33 @@ export async function renderVentas(contenedor: HTMLElement): Promise<() => void>
                   <span>Órdenes</span>
                   <strong>${reporte?.cantidadOrdenes ?? 0}</strong>
                 </div>
+                ${creditoGenerado > 0
+                  ? `<div class="tarjeta-resumen">
+                       <span>Vendido a crédito</span>
+                       <strong>${formatearCordobas(creditoGenerado)}</strong>
+                     </div>`
+                  : ''}
+                ${abonosCredito > 0
+                  ? `<div class="tarjeta-resumen">
+                       <span>Abonos cobrados hoy</span>
+                       <strong>${formatearCordobas(abonosCredito)}</strong>
+                     </div>`
+                  : ''}
+                <div class="tarjeta-resumen">
+                  <span>Gastos del día</span>
+                  <strong>${formatearCordobas(totalGastos)}</strong>
+                </div>
+                <div class="tarjeta-resumen">
+                  <span>Neto (Ventas - Gastos)</span>
+                  <strong>${formatearCordobas(netoReporte)}</strong>
+                </div>
               </div>
 
               <p class="texto-suave pequeno">Fecha: ${formatearFechaOperativa(fecha)}</p>
 
               ${productosHtml}
+
+              ${gastosHtml}
 
               <button type="button" class="boton-secundario boton-ancho" id="ver-ticket-reporte">
                 Ver ticket del reporte

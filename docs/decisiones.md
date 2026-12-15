@@ -298,6 +298,21 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
   crean `AdicionComanda` + `TrabajoImpresion` `ADICION`/`PENDIENTE`. La idempotencia se guarda
   en `AdicionComanda.ClaveIdempotencia` (única) con su huella; misma clave y huella devuelve
   `200`, huella distinta `409`. No existe endpoint para editar ni cancelar líneas.
+- Los clientes con crédito se guardan en `ClienteCredito` (lista cerrada administrada con PIN);
+  una comanda se vincula con `ClienteCreditoId` y estado `A_CREDITO` al crearla o mediante
+  `PUT /api/comandas/{id}/credito` sólo si estaba `SIN_PAGAR`. Los abonos usan
+  `AbonoCredito.ClaveIdempotencia` única y se validan contra el saldo pendiente. Tras cada
+  cambio de cuenta se ejecuta en la misma transacción una sincronización FIFO por
+  `(FechaCreacion, NumeroDiario)`: las comandas cubiertas quedan `PAGADA` con la fecha del último
+  abono que las cubrió y las demás `A_CREDITO` con `FechaPago = null`. La anulación con PIN no
+  borra el abono, lo marca `Anulado` y recalcula la cuenta.
+- Los gastos misceláneos (`GastoMiscelaneo`) se registran con `Concepto` y `MontoCentavos > 0`
+  sin PIN, pero con `ClaveIdempotencia` única y `HuellaSolicitud` SHA-256 (concepto + monto),
+  bajo el mismo `BloqueoComedor.Comandas` usado por comandas y créditos. El servidor asigna
+  `FechaOperativa` y `FechaCreacion`; misma clave y huella devuelve `200`, huella distinta `409`.
+  La anulación con PIN es idempotente, marca `Anulado` con fecha y motivo opcional y nunca borra
+  el gasto. El reporte diario agrega `Gastos` vigentes, `TotalGastosCentavos` y
+  `NetoCentavos = TotalCentavos - TotalGastosCentavos` sin alterar `TotalCentavos`.
 
 ### 15.4 Cola de impresión y recuperación
 
@@ -387,14 +402,18 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
 
 ### 15.9 Pruebas y verificación
 
-- Pruebas .NET: **92** (53 de impresión + 39 de API). Pruebas PWA: **38**.
+- Pruebas .NET: **106** (56 de impresión + 50 de API). Pruebas PWA: **50**.
 - Cubren: bytes ESC/POS, tickets, monitor, idempotencia concurrente, numeración, totales,
   precios históricos, recuperación al reiniciar, cola con `FakeTransport`, pago idempotente,
   reimpresión, reportes, respaldo consistente, administración con PIN, opciones de preparación
   obligatorias (rechazo sin opción/opción inválida, persistencia y cancelación atómica del plato
   rápido en la PWA), cargo automático de empaque para llevar (total, ticket, reporte y UI),
-  cantidad de platos iguales, copia de pedidos para otro cliente y adiciones por rondas
-  (idempotencia, rechazo de comandas pagadas o de varios platos, ticket exclusivo y reporte).
+  cantidad de platos iguales, copia de pedidos para otro cliente, adiciones por rondas
+  (idempotencia, rechazo de comandas pagadas o de varios platos, ticket exclusivo y reporte) y
+  créditos (CRUD con PIN, comandas a crédito, abonos idempotentes, FIFO, anulación con PIN,
+  comprobante manual y totales de reporte) y gastos misceláneos (registro con idempotencia y
+  validaciones, conceptos recientes limitados a 8, anulación idempotente con PIN, totales del
+  día, reporte con neto y ticket con sección condicional).
 - Prueba de humo manual: API publicada, PWA servida, login administrativo, respaldo y prueba de
   impresión; HTTPS con certificado generado y SAN verificada.
 - Pendiente de verificación **física/Android** (no se puede automatizar aquí): instalación de la
@@ -440,6 +459,21 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
   en `localStorage`, no muestra control de platos y no suma empaque. El ticket de adición
   imprime únicamente los ítems de la ronda nueva con subtotal agregado, nuevo total acumulado y
   marca `ADICIÓN A COCINA`.
+- El módulo de créditos agrega `ClienteCredito`, `AbonoCredito` y `Comanda.ClienteCreditoId`,
+  además de `A_CREDITO` en `EstadoPago` y `COMPROBANTE_CREDITO` en `TipoImpresion`. La PWA ofrece
+  **Créditos** en Inicio, selección **Cargar a crédito** en Nuevo pedido, **Pasar a crédito** en
+  el detalle `SIN_PAGAR`, filtro y badge azul `CRÉDITO` en Órdenes, y administración de clientes
+  con PIN en Administración; la anulación de abonos pide PIN y el comprobante sólo se encola
+  manualmente. El reporte diario expone `TotalCreditoGeneradoCentavos` y
+  `TotalAbonosCreditoCentavos`.
+- El módulo de gastos misceláneos agrega `GastoMiscelaneo` y la migración `GastosMiscelaneos`.
+  La PWA ofrece **GASTOS** en Inicio (`#/gastos`) con captura rápida sin PIN, chips de hasta 8
+  conceptos recientes, selector de fecha, total del día y anulación con PIN; reutiliza la clave
+  de idempotencia si falla la red. Ventas del día muestra **Gastos del día** y **Neto (Ventas -
+  Gastos)** y lista los gastos vigentes debajo de los productos. El ticket de reporte solo agrega
+  `GASTOS DEL DÍA`, `TOTAL GASTOS` y `NETO (VENTAS - GASTOS)` cuando hay gastos vigentes; sin
+  gastos conserva el formato y los bytes anteriores. La anulación administrativa acepta cuerpo
+  vacío o `{ motivo }` y es idempotente.
 - La vista previa de tickets (`/api/impresion/comanda/{id}/vista-previa` y
   `/api/impresion/reporte/{fecha}/vista-previa`) reutiliza el mismo `TicketRenderer` y modelo que
   la impresión real, pero devuelve el texto decodificado sin tocar el transporte ni la cola. La

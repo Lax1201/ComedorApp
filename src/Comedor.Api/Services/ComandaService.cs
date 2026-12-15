@@ -28,6 +28,12 @@ public sealed record ResultadoAdicionComanda(
     string? Titulo,
     string? Detalle);
 
+public sealed record ResultadoComandaCredito(
+    int Codigo,
+    ComandaDetalleDto? Comanda,
+    string? Titulo,
+    string? Detalle);
+
 public sealed class ComandaService
 {
     private const int MaxLineas = 100;
@@ -35,8 +41,8 @@ public sealed class ComandaService
     private const int MaxCantidadPlatos = 50;
     private const long CargoEmpaqueParaLlevarCentavos = 500;
 
-    // Bloqueo en proceso para numeración consecutiva y re-chequeo de idempotencia.
-    private static readonly SemaphoreSlim BloqueoCreacion = new(1, 1);
+    // Bloqueo en proceso compartido con operaciones de crédito y numeración.
+    private static readonly SemaphoreSlim BloqueoCreacion = BloqueoComedor.Comandas;
 
     private readonly ComedorDbContext _db;
     private readonly RelojComedor _reloj;
@@ -87,8 +93,16 @@ public sealed class ComandaService
             return Error(400, "Solicitud inválida", "El tipo de pedido debe ser PARA_AQUI o PARA_LLEVAR.");
         }
 
+        var clienteCreditoId = solicitud.ClienteCreditoId;
+        if (clienteCreditoId is <= 0)
+        {
+            return Error(400, "Solicitud inválida", "El cliente de crédito indicado no es válido.");
+        }
+
         var nombre = (solicitud.NombreCliente ?? string.Empty).Trim();
-        if (nombre.Length is < 1 or > 80 || nombre.Any(char.IsControl))
+        if ((clienteCreditoId is null && nombre.Length < 1)
+            || nombre.Length > 80
+            || nombre.Any(char.IsControl))
         {
             return Error(400, "Solicitud inválida", "El nombre del cliente es obligatorio y debe tener entre 1 y 80 caracteres.");
         }
@@ -122,7 +136,7 @@ public sealed class ComandaService
             return Error(400, "Solicitud inválida", detalleLineas ?? "Revise las líneas.");
         }
 
-        var huella = CalcularHuella(tipoPedido, nombre, observaciones, lineas, cantidadPlatos);
+        var huella = CalcularHuella(tipoPedido, nombre, observaciones, lineas, cantidadPlatos, clienteCreditoId);
 
         await BloqueoCreacion.WaitAsync(ct);
         try
@@ -135,6 +149,22 @@ public sealed class ComandaService
             if (existente is not null)
             {
                 return CompararExistente(existente, huella);
+            }
+
+            if (clienteCreditoId is int creditoId)
+            {
+                var clienteCredito = await _db.ClientesCredito
+                    .AsNoTracking()
+                    .SingleOrDefaultAsync(c => c.Id == creditoId, ct);
+                if (clienteCredito is null || !clienteCredito.Activo)
+                {
+                    return Error(
+                        400,
+                        "Cliente de crédito inválido",
+                        "El cliente de crédito no existe o está inactivo.");
+                }
+
+                nombre = clienteCredito.Nombre;
             }
 
             var validacion = await ValidarProductosAsync(lineas, ct);
@@ -165,7 +195,8 @@ public sealed class ComandaService
                     ahora,
                     cantidadPlatos,
                     lineasValidadas,
-                    productos);
+                    productos,
+                    clienteCreditoId);
 
                 await using var transaccion = await _db.Database.BeginTransactionAsync(ct);
                 try
@@ -177,6 +208,13 @@ public sealed class ComandaService
                     comanda.NumeroDiario = ultimoNumero + 1;
                     _db.Comandas.Add(comanda);
                     await _db.SaveChangesAsync(ct);
+
+                    if (clienteCreditoId is int creditoIdSync)
+                    {
+                        await CreditosService.SincronizarEstadosCreditoAsync(_db, creditoIdSync, ct);
+                        await _db.SaveChangesAsync(ct);
+                    }
+
                     await transaccion.CommitAsync(ct);
                     creada = comanda;
                     break;
@@ -291,7 +329,7 @@ public sealed class ComandaService
                     "No existe una comanda con ese identificador.");
             }
 
-            if (comanda.EstadoPago != EstadoPago.SIN_PAGAR)
+            if (comanda.EstadoPago is not (EstadoPago.SIN_PAGAR or EstadoPago.A_CREDITO))
             {
                 return ErrorAdicion(
                     409,
@@ -379,6 +417,12 @@ public sealed class ComandaService
                 _db.AdicionesComanda.Add(adicion);
 
                 await _db.SaveChangesAsync(ct);
+                if (comanda.ClienteCreditoId is int creditoId)
+                {
+                    await CreditosService.SincronizarEstadosCreditoAsync(_db, creditoId, ct);
+                    await _db.SaveChangesAsync(ct);
+                }
+
                 await transaccion.CommitAsync(ct);
                 adicionCreada = adicion;
             }
@@ -411,6 +455,72 @@ public sealed class ComandaService
 
             _cola.Notificar();
             return new ResultadoAdicionComanda(201, MapearAdicion(adicionCreada, reutilizada: false), null, null);
+        }
+        finally
+        {
+            BloqueoCreacion.Release();
+        }
+    }
+
+    public async Task<ResultadoComandaCredito> PasarACreditoAsync(
+        Guid comandaId,
+        int? clienteCreditoId,
+        CancellationToken ct)
+    {
+        if (clienteCreditoId is null or <= 0)
+        {
+            return ErrorCredito(400, "Solicitud inválida", "Debe indicar un cliente de crédito válido.");
+        }
+
+        await BloqueoCreacion.WaitAsync(ct);
+        try
+        {
+            var comanda = await _db.Comandas
+                .Include(c => c.Detalles)
+                .Include(c => c.TrabajosImpresion)
+                .SingleOrDefaultAsync(c => c.Id == comandaId, ct);
+
+            if (comanda is null)
+            {
+                return ErrorCredito(404, "Comanda no encontrada", "No existe una comanda con ese identificador.");
+            }
+
+            if (comanda.ClienteCreditoId is not null)
+            {
+                return ErrorCredito(409, "Comanda ya asignada", "La comanda ya está asignada a una cuenta de crédito.");
+            }
+
+            if (comanda.EstadoPago != EstadoPago.SIN_PAGAR)
+            {
+                return ErrorCredito(
+                    409,
+                    "Estado de pago inválido",
+                    "Solo se pueden pasar a crédito comandas que están SIN_PAGAR.");
+            }
+
+            var cliente = await _db.ClientesCredito
+                .AsNoTracking()
+                .SingleOrDefaultAsync(c => c.Id == clienteCreditoId.Value, ct);
+            if (cliente is null || !cliente.Activo)
+            {
+                return ErrorCredito(
+                    400,
+                    "Cliente de crédito inválido",
+                    "El cliente de crédito no existe o está inactivo.");
+            }
+
+            await using var transaccion = await _db.Database.BeginTransactionAsync(ct);
+            comanda.ClienteCreditoId = cliente.Id;
+            comanda.EstadoPago = EstadoPago.A_CREDITO;
+            comanda.FechaPago = null;
+            comanda.NombreCliente = cliente.Nombre;
+            await _db.SaveChangesAsync(ct);
+
+            await CreditosService.SincronizarEstadosCreditoAsync(_db, cliente.Id, ct);
+            await _db.SaveChangesAsync(ct);
+            await transaccion.CommitAsync(ct);
+
+            return new ResultadoComandaCredito(200, MapearDetalle(comanda), null, null);
         }
         finally
         {
@@ -462,7 +572,7 @@ public sealed class ComandaService
                     400,
                     null,
                     "Solicitud inválida",
-                    "El estado de pago debe ser SIN_PAGAR o PAGADA.");
+                    "El estado de pago debe ser SIN_PAGAR, A_CREDITO o PAGADA.");
             }
 
             consulta = consulta.Where(c => c.EstadoPago == estado);
@@ -601,7 +711,8 @@ public sealed class ComandaService
         DateTime ahora,
         int cantidadPlatos,
         IReadOnlyList<LineaNormalizada> lineas,
-        IReadOnlyDictionary<int, Producto> productos)
+        IReadOnlyDictionary<int, Producto> productos,
+        int? clienteCreditoId = null)
     {
         var comanda = new Comanda
         {
@@ -609,9 +720,10 @@ public sealed class ComandaService
             TipoPedido = tipoPedido,
             NombreCliente = nombre,
             ObservacionesGenerales = observaciones,
+            ClienteCreditoId = clienteCreditoId,
             FechaCreacion = ahora,
             CantidadPlatos = cantidadPlatos,
-            EstadoPago = EstadoPago.SIN_PAGAR,
+            EstadoPago = clienteCreditoId is null ? EstadoPago.SIN_PAGAR : EstadoPago.A_CREDITO,
             ClaveIdempotencia = clave,
             HuellaSolicitud = huella,
         };
@@ -678,7 +790,8 @@ public sealed class ComandaService
         string nombre,
         string? observaciones,
         IReadOnlyList<LineaNormalizada> lineas,
-        int cantidadPlatos)
+        int cantidadPlatos,
+        int? clienteCreditoId = null)
     {
         var canonico = new
         {
@@ -686,6 +799,7 @@ public sealed class ComandaService
             nombre,
             observaciones,
             cantidadPlatos,
+            clienteCreditoId,
             lineas = lineas
                 .Select(l => new { l.ProductoId, l.Cantidad, l.Observaciones })
                 .OrderBy(l => l.ProductoId)
@@ -867,6 +981,9 @@ public sealed class ComandaService
     private static ResultadoAdicionComanda ErrorAdicion(int codigo, string titulo, string detalle) =>
         new(codigo, null, titulo, detalle);
 
+    private static ResultadoComandaCredito ErrorCredito(int codigo, string titulo, string detalle) =>
+        new(codigo, null, titulo, detalle);
+
     private static bool TryParseEnumPorNombre<T>(string? valor, out T resultado) where T : struct, Enum
     {
         resultado = default;
@@ -922,7 +1039,8 @@ public sealed class ComandaService
             (ultimoTrabajo?.Estado ?? EstadoImpresion.PENDIENTE).ToString(),
             comanda.FechaCreacion,
             comanda.FechaPago,
-            reutilizada);
+            reutilizada,
+            comanda.ClienteCreditoId);
     }
 
     public static TrabajoImpresionDto MapearTrabajo(TrabajoImpresion trabajo)

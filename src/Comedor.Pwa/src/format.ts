@@ -7,6 +7,7 @@ export const ETIQUETAS_TIPO: Record<TipoPedido, string> = {
 
 export const ETIQUETAS_PAGO: Record<EstadoPago, string> = {
   SIN_PAGAR: 'SIN PAGAR',
+  A_CREDITO: 'CRÉDITO',
   PAGADA: 'PAGADA',
 };
 
@@ -126,6 +127,8 @@ export function etiquetaTrabajoImpresion(tipo: string): string {
       return 'Adición';
     case 'REPORTE_DIARIO':
       return 'Reporte diario';
+    case 'COMPROBANTE_CREDITO':
+      return 'Comprobante de crédito';
     default:
       return tipo;
   }

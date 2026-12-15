@@ -346,6 +346,12 @@ h2 {
   border-color: #991b1b;
 }
 
+.estado-credito {
+  color: #ffffff;
+  background: #1d4ed8;
+  border-color: #1e40af;
+}
+
 .banner-borrador {
   display: flex;
   flex-wrap: wrap;
@@ -466,6 +472,7 @@ h2 {
 }
 
 .campo input,
+.campo select,
 .campo textarea {
   width: 100%;
   min-height: var(--toque);
@@ -478,7 +485,12 @@ h2 {
   font-weight: 400;
 }
 
+.campo input[readonly] {
+  background: var(--superficie-alt);
+}
+
 .campo input:focus,
+.campo select:focus,
 .campo textarea:focus {
   outline: 3px solid rgba(139, 46, 31, 0.22);
   border-color: var(--principal);
@@ -1672,4 +1684,186 @@ h2 {
   .campo-opciones {
     grid-column: 1 / -1;
   }
+}
+
+/* Créditos */
+.credito-pedido {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  background: var(--superficie);
+}
+
+.lista-creditos {
+  display: grid;
+  gap: 12px;
+}
+
+.tarjeta-credito {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--superficie);
+  color: inherit;
+  text-decoration: none;
+}
+
+.tarjeta-credito-cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tarjeta-credito-saldo {
+  color: var(--texto-suave);
+  font-size: 1.3rem;
+  font-weight: 800;
+}
+
+.tarjeta-credito-saldo.saldo-pendiente {
+  color: var(--rojo);
+}
+
+.acciones-credito {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--superficie);
+}
+
+.form-abono {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.historial-credito {
+  display: grid;
+  gap: 8px;
+}
+
+.movimiento-credito {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  background: var(--superficie);
+}
+
+.movimiento-credito a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.movimiento-credito > strong {
+  white-space: nowrap;
+}
+
+.movimiento-anulado {
+  opacity: 0.7;
+}
+
+.modal-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.modal-acciones .boton-primario,
+.modal-acciones .boton-secundario {
+  flex: 1 1 120px;
+  width: auto;
+}
+
+.modal-credito,
+.modal-pin {
+  width: min(100%, 440px);
+}
+
+/* Gastos */
+.pagina-gastos {
+  display: grid;
+  gap: 14px;
+}
+
+.barra-filtros-gastos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.barra-filtros-gastos .grupo-filtro {
+  flex: 1 1 180px;
+}
+
+.form-gasto {
+  gap: 10px;
+}
+
+.gastos-lista {
+  display: grid;
+  gap: 8px;
+}
+
+.gasto-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  background: var(--superficie);
+}
+
+.gasto-item > div {
+  min-width: 0;
+}
+
+.gasto-item p {
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.gasto-item-anulado {
+  opacity: 0.7;
+}
+
+.gasto-item-monto {
+  white-space: nowrap;
+  color: var(--principal);
+}
+
+.tabla-gastos .tabla-cabecera,
+.tabla-gastos .tabla-fila {
+  grid-template-columns: minmax(0, 1fr) 110px;
+}
+
+.tabla-gastos .tabla-fila span:first-child,
+.tabla-gastos .tabla-cabecera span:first-child {
+  overflow-wrap: anywhere;
+}
+
+.tabla-gastos .tabla-fila strong,
+.tabla-gastos .tabla-cabecera span:last-child {
+  text-align: right;
+}
+
+.tabla-fila-total {
+  background: var(--superficie-alt);
+}
+
+.tabla-gastos .tabla-fila-total strong:first-child {
+  text-align: left;
 }

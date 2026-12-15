@@ -168,6 +168,7 @@ async function renderLista(contenedor: HTMLElement): Promise<() => void> {
             <select id="filtro-pago">
               <option value="">Todos</option>
               <option value="SIN_PAGAR" ${filtros.estadoPago === 'SIN_PAGAR' ? 'selected' : ''}>Sin pagar</option>
+              <option value="A_CREDITO" ${filtros.estadoPago === 'A_CREDITO' ? 'selected' : ''}>A crédito</option>
               <option value="PAGADA" ${filtros.estadoPago === 'PAGADA' ? 'selected' : ''}>Pagadas</option>
             </select>
           </label>
@@ -303,6 +304,7 @@ async function renderDetalle(contenedor: HTMLElement, id: string): Promise<() =>
   let temporizador: number | undefined;
   let inicioPoll = 0;
   let comanda: ComandaDetalle | null = null;
+  let cerrarModalCredito: (() => void) | null = null;
 
   const detenerPoll = (): void => {
     if (temporizador !== undefined) {
@@ -379,7 +381,9 @@ async function renderDetalle(contenedor: HTMLElement, id: string): Promise<() =>
     const cantidadPlatos = normalizarCantidadPlatos(
       comanda.cantidadPlatos ?? resumen.cantidadPlatos ?? 1,
     );
-    const puedeAgregar = resumen.estadoPago === 'SIN_PAGAR' && cantidadPlatos === 1;
+    const puedeAgregar = (resumen.estadoPago === 'SIN_PAGAR' || resumen.estadoPago === 'A_CREDITO')
+      && cantidadPlatos === 1;
+    const puedePasarCredito = resumen.estadoPago === 'SIN_PAGAR';
     const enCurso = trabajoEnCurso(comanda);
     const lineas = comanda.lineas.map((linea) => `
       <div class="linea-orden">
@@ -457,6 +461,12 @@ async function renderDetalle(contenedor: HTMLElement, id: string): Promise<() =>
             <span>Pago</span>
             <span class="fila-badges">${badgePago(resumen.estadoPago)}${resumen.fechaPago ? `<small class="texto-suave">${formatearFechaHora(resumen.fechaPago)}</small>` : ''}</span>
           </div>
+          ${resumen.clienteCreditoId
+            ? `<div class="fila-estado">
+                 <span>Cuenta de crédito</span>
+                 <a href="#/creditos/${resumen.clienteCreditoId}">Ver cuenta</a>
+               </div>`
+            : ''}
           <div class="fila-estado">
             <span>Impresión</span>
             ${badgeImpresion(resumen.estadoImpresion)}
@@ -481,7 +491,12 @@ async function renderDetalle(contenedor: HTMLElement, id: string): Promise<() =>
         <div class="acciones-orden">
           ${resumen.estadoPago === 'SIN_PAGAR'
             ? '<button type="button" class="boton-primario" id="marcar-pagada">Marcar como PAGADA</button>'
-            : '<p class="texto-suave pequeno">La comanda ya está pagada. Esta acción no se puede deshacer.</p>'}
+            : resumen.estadoPago === 'A_CREDITO'
+              ? '<p class="texto-suave pequeno">Comanda a crédito: los pagos se registran como abonos en Créditos.</p>'
+              : '<p class="texto-suave pequeno">La comanda ya está pagada. Esta acción no se puede deshacer.</p>'}
+          ${puedePasarCredito
+            ? '<button type="button" class="boton-secundario" id="pasar-credito">Pasar a crédito</button>'
+            : ''}
           ${puedeAgregar
             ? '<button type="button" class="boton-secundario" id="agregar-productos">Agregar productos</button>'
             : ''}
@@ -504,6 +519,10 @@ async function renderDetalle(contenedor: HTMLElement, id: string): Promise<() =>
       void marcarPagada();
     });
 
+    contenedor.querySelector('#pasar-credito')?.addEventListener('click', () => {
+      void abrirModalPasarCredito(resumen);
+    });
+
     contenedor.querySelector('#agregar-productos')?.addEventListener('click', () => {
       navegar(`#/nuevo?agregarA=${encodeURIComponent(resumen.id)}`);
     });
@@ -524,6 +543,132 @@ async function renderDetalle(contenedor: HTMLElement, id: string): Promise<() =>
 
       void reimprimir();
     });
+  }
+
+  async function abrirModalPasarCredito(resumen: ComandaDetalle['resumen']): Promise<void> {
+    try {
+      const clientes = await api.creditosClientes(true);
+      if (limpiado) {
+        return;
+      }
+
+      if (clientes.length === 0) {
+        toast('No hay clientes de crédito activos.', 'error');
+        return;
+      }
+
+      cerrarModalCredito?.();
+
+      const fondo = document.createElement('div');
+      fondo.className = 'modal-fondo';
+      fondo.innerHTML = `
+        <div class="modal-preparacion modal-credito" role="dialog" aria-modal="true" aria-labelledby="modal-credito-titulo">
+          <p class="etiqueta-superior">Cuenta corriente</p>
+          <h2 id="modal-credito-titulo">Pasar a crédito</h2>
+          <p class="texto-suave">Comanda #${String(resumen.numeroDiario).padStart(3, '0')} · ${formatearCordobas(resumen.totalCentavos)}</p>
+          <label class="campo">
+            <span>Cliente con crédito *</span>
+            <select id="modal-cliente-credito">
+              <option value="">Seleccione un cliente...</option>
+              ${clientes.map((cliente) => `<option value="${cliente.id}">${escapeHtml(cliente.nombre)}</option>`).join('')}
+            </select>
+          </label>
+          <div class="modal-acciones">
+            <button type="button" class="boton-secundario modal-cancelar">Cancelar</button>
+            <button type="button" class="boton-primario" id="modal-confirmar-credito">Confirmar</button>
+          </div>
+        </div>
+      `;
+
+      let cerrada = false;
+      const cerrar = (): void => {
+        if (cerrada) {
+          return;
+        }
+
+        cerrada = true;
+        if (cerrarModalCredito === cerrar) {
+          cerrarModalCredito = null;
+        }
+
+        document.removeEventListener('keydown', alPresionarTecla);
+        document.body.classList.remove('modal-abierto');
+        fondo.remove();
+      };
+      const alPresionarTecla = (evento: KeyboardEvent): void => {
+        if (evento.key === 'Escape') {
+          evento.preventDefault();
+          cerrar();
+        }
+      };
+
+      cerrarModalCredito = cerrar;
+      fondo.addEventListener('click', (evento) => {
+        if (evento.target === fondo) {
+          cerrar();
+        }
+      });
+      fondo.querySelector<HTMLButtonElement>('.modal-cancelar')?.addEventListener('click', cerrar);
+      document.addEventListener('keydown', alPresionarTecla);
+
+      const botonConfirmar = fondo.querySelector<HTMLButtonElement>('#modal-confirmar-credito');
+      botonConfirmar?.addEventListener('click', () => {
+        const selector = fondo.querySelector<HTMLSelectElement>('#modal-cliente-credito');
+        const clienteId = Number(selector?.value ?? 0);
+        if (!clienteId) {
+          toast('Seleccione un cliente de crédito.', 'error');
+          selector?.focus();
+          return;
+        }
+
+        if (botonConfirmar) {
+          botonConfirmar.disabled = true;
+        }
+
+        void (async () => {
+          try {
+            const actualizada = await api.pasarComandaCredito(resumen.id, clienteId);
+            if (limpiado) {
+              return;
+            }
+
+            cerrar();
+            comanda = actualizada;
+            render();
+            ajustarPoll();
+            toast('Comanda pasada a crédito.');
+          } catch (excepcion) {
+            if (limpiado) {
+              return;
+            }
+
+            if (botonConfirmar) {
+              botonConfirmar.disabled = false;
+            }
+
+            toast(
+              excepcion instanceof ErrorApi
+                ? `${excepcion.message}${excepcion.detalle ? ` ${excepcion.detalle}` : ''}`
+                : 'No se pudo pasar la comanda a crédito.',
+              'error',
+            );
+          }
+        })();
+      });
+
+      document.body.appendChild(fondo);
+      document.body.classList.add('modal-abierto');
+      fondo.querySelector<HTMLSelectElement>('#modal-cliente-credito')?.focus();
+    } catch (excepcion) {
+      if (limpiado) {
+        return;
+      }
+
+      toast(
+        excepcion instanceof ErrorApi ? excepcion.message : 'No se pudieron cargar los clientes de crédito.',
+        'error',
+      );
+    }
   }
 
   async function verTicketComanda(): Promise<void> {
@@ -625,6 +770,7 @@ async function renderDetalle(contenedor: HTMLElement, id: string): Promise<() =>
   await cargar();
   return () => {
     limpiado = true;
+    cerrarModalCredito?.();
     detenerPoll();
     cerrarVistaPreviaTicket();
   };

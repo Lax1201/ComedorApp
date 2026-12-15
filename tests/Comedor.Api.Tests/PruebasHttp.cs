@@ -49,7 +49,8 @@ internal static class PruebasHttp
         string? observaciones = null,
         int? segundoProductoId = null,
         int segundaCantidad = 1,
-        int cantidadPlatos = 1)
+        int cantidadPlatos = 1,
+        int? clienteCreditoId = null)
     {
         var lineas = new List<object>
         {
@@ -71,6 +72,7 @@ internal static class PruebasHttp
                 observacionesGenerales = (string?)null,
                 lineas,
                 cantidadPlatos,
+                clienteCreditoId,
             },
             clave);
 

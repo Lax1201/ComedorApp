@@ -1,5 +1,5 @@
 export type TipoPedido = 'PARA_AQUI' | 'PARA_LLEVAR';
-export type EstadoPago = 'SIN_PAGAR' | 'PAGADA';
+export type EstadoPago = 'SIN_PAGAR' | 'A_CREDITO' | 'PAGADA';
 export type EstadoImpresion =
   | 'PENDIENTE'
   | 'EN_PROCESO'
@@ -67,6 +67,86 @@ export interface Borrador {
   cantidadPlatos: number;
   claveIdempotencia: string;
   actualizadoEn: string;
+  clienteCreditoId?: number | null;
+}
+
+export interface ClienteCredito {
+  id: number;
+  nombre: string;
+  nota: string | null;
+  activo: boolean;
+  fechaCreacion: string;
+  saldoPendienteCentavos: number;
+  ordenesPendientes: number;
+  ultimaActividad: string | null;
+}
+
+export interface ComandaCredito {
+  id: string;
+  fechaOperativa: string;
+  numeroDiario: number;
+  tipoPedido: TipoPedido;
+  estadoPago: EstadoPago;
+  totalCentavos: number;
+  fechaCreacion: string;
+  fechaPago: string | null;
+  cantidadPlatos: number;
+}
+
+export interface AbonoCredito {
+  id: string;
+  clienteCreditoId: number;
+  montoCentavos: number;
+  nota: string | null;
+  fechaCreacion: string;
+  fechaOperativa: string;
+  anulado: boolean;
+  fechaAnulacion: string | null;
+  motivoAnulacion: string | null;
+}
+
+export interface ClienteCreditoDetalle {
+  cliente: ClienteCredito;
+  totalCargosCentavos: number;
+  totalAbonosVigentesCentavos: number;
+  comandas: ComandaCredito[];
+  abonos: AbonoCredito[];
+}
+
+export interface AbonoCreditoRespuesta {
+  abono: AbonoCredito;
+  cliente: ClienteCreditoDetalle;
+  reutilizada?: boolean;
+}
+
+export interface ComprobanteCreditoRespuesta {
+  idTrabajo: string;
+  estado: string;
+  clienteCreditoId: number;
+}
+
+export interface GastoMiscelaneo {
+  id: string;
+  fechaOperativa: string;
+  fechaCreacion: string;
+  concepto: string;
+  montoCentavos: number;
+  anulado: boolean;
+  fechaAnulacion: string | null;
+  motivoAnulacion: string | null;
+}
+
+export interface GastosDia {
+  fechaOperativa: string;
+  totalGastosCentavos: number;
+  gastos: GastoMiscelaneo[];
+  conceptosFrecuentes: string[];
+}
+
+export interface GuardarClienteCredito {
+  nombre: string;
+  nota: string;
+  activo: boolean;
 }
 
 export interface BorradorAdicion {
@@ -90,6 +170,7 @@ export interface ComandaResumen {
   fechaCreacion: string;
   fechaPago: string | null;
   reutilizada?: boolean;
+  clienteCreditoId?: number | null;
 }
 
 export interface LineaComanda {
@@ -106,7 +187,7 @@ export interface LineaComanda {
 export interface TrabajoImpresion {
   id: string;
   numeroIntento: number;
-  tipoImpresion: 'ORIGINAL' | 'REIMPRESION' | 'ADICION' | 'REPORTE_DIARIO';
+  tipoImpresion: 'ORIGINAL' | 'REIMPRESION' | 'ADICION' | 'REPORTE_DIARIO' | 'COMPROBANTE_CREDITO';
   estado: EstadoImpresion;
   fechaCreacion: string;
   fechaEnvio: string | null;
@@ -169,11 +250,22 @@ export interface LineaReporte {
   subtotalCentavos: number;
 }
 
+export interface LineaGastoReporte {
+  concepto: string;
+  montoCentavos: number;
+  fechaCreacion: string;
+}
+
 export interface ReporteDiario {
   fechaOperativa: string;
   cantidadOrdenes: number;
   totalCentavos: number;
   productos: LineaReporte[];
+  totalCreditoGeneradoCentavos?: number;
+  totalAbonosCreditoCentavos?: number;
+  gastos?: LineaGastoReporte[];
+  totalGastosCentavos?: number;
+  netoCentavos?: number;
 }
 
 export interface ProblemaDetalle {

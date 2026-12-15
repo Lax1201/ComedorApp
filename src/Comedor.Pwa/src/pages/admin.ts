@@ -2,7 +2,9 @@ import { api, ErrorApi } from '../api';
 import { formatearCordobas, formatearFechaHora } from '../format';
 import type {
   Categoria,
+  ClienteCredito,
   EstadoAdmin,
+  GuardarClienteCredito,
   GuardarPlantilla,
   Plantilla,
   Producto,
@@ -14,7 +16,7 @@ import { escapeHtml, mostrarCargando, toast } from '../ui';
 const CLAVE_TOKEN = 'comedor.admin.token';
 const CLAVE_EXPIRA = 'comedor.admin.expira';
 
-type TabAdmin = 'productos' | 'categorias' | 'plantillas' | 'servidor';
+type TabAdmin = 'productos' | 'categorias' | 'plantillas' | 'creditos' | 'servidor';
 
 interface ComponenteEdicion {
   productoId: number;
@@ -106,6 +108,8 @@ function etiquetaTab(tab: TabAdmin): string {
       return 'Categorías';
     case 'plantillas':
       return 'Platos rápidos';
+    case 'creditos':
+      return 'Créditos';
     default:
       return 'Servidor';
   }
@@ -122,6 +126,7 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
   let categorias: Categoria[] = [];
   let productos: Producto[] = [];
   let plantillas: Plantilla[] = [];
+  let clientesCredito: ClienteCredito[] = [];
   let estado: EstadoAdmin | null = null;
   let edicionPlantilla: EdicionPlantilla | null = null;
   let prueba: PruebaAdminEstado | null = null;
@@ -166,10 +171,11 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
 
     cargando = true;
     try {
-      const [nuevasCategorias, nuevosProductos, nuevasPlantillas, nuevoEstado] = await Promise.all([
+      const [nuevasCategorias, nuevosProductos, nuevasPlantillas, nuevosClientesCredito, nuevoEstado] = await Promise.all([
         api.adminCategorias(token),
         api.adminProductos(token),
         api.adminPlantillas(token),
+        api.adminCreditosClientes(token),
         api.adminEstado(token),
       ]);
 
@@ -180,6 +186,7 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
       categorias = nuevasCategorias;
       productos = nuevosProductos;
       plantillas = nuevasPlantillas;
+      clientesCredito = nuevosClientesCredito;
       estado = nuevoEstado;
       error = '';
     } catch (excepcion) {
@@ -296,7 +303,7 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
   }
 
   function renderPanel(): void {
-    const tabs = (['productos', 'categorias', 'plantillas', 'servidor'] as TabAdmin[])
+    const tabs = (['productos', 'categorias', 'plantillas', 'creditos', 'servidor'] as TabAdmin[])
       .map((valor) => `
         <button type="button" class="tab-admin ${tab === valor ? 'tab-admin-activo' : ''}" data-tab="${valor}">
           ${escapeHtml(etiquetaTab(valor))}
@@ -324,6 +331,7 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
           ${tab === 'productos' ? htmlProductos() : ''}
           ${tab === 'categorias' ? htmlCategorias() : ''}
           ${tab === 'plantillas' ? htmlPlantillas() : ''}
+          ${tab === 'creditos' ? htmlCreditosClientes() : ''}
           ${tab === 'servidor' ? htmlServidor() : ''}
         </div>
       </section>
@@ -548,6 +556,51 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
     `;
   }
 
+  function htmlCreditosClientes(): string {
+    const filas = clientesCredito.map((cliente) => `
+      <form class="fila-admin" data-cliente-credito-id="${cliente.id}">
+        <label class="campo-admin">
+          <span>Nombre</span>
+          <input name="nombre" maxlength="80" value="${escapeHtml(cliente.nombre)}" required />
+        </label>
+        <label class="campo-admin">
+          <span>Nota</span>
+          <input name="nota" maxlength="150" value="${escapeHtml(cliente.nota ?? '')}" />
+        </label>
+        <label class="check-admin">
+          <input name="activo" type="checkbox" ${cliente.activo ? 'checked' : ''} />
+          Activo
+        </label>
+        <p class="texto-suave pequeno">Saldo: ${formatearCordobas(cliente.saldoPendienteCentavos)} · ${cliente.ordenesPendientes} pendiente(s)</p>
+        <div class="acciones-formulario">
+          <button type="submit" class="boton-primario">Guardar</button>
+        </div>
+      </form>
+    `).join('');
+
+    return `
+      <form id="nuevo-cliente-credito" class="formulario-admin">
+        <h2>Nuevo cliente con crédito</h2>
+        <div class="fila-campos">
+          <label class="campo-admin">
+            <span>Nombre</span>
+            <input name="nombre" maxlength="80" required />
+          </label>
+          <label class="campo-admin">
+            <span>Nota</span>
+            <input name="nota" maxlength="150" />
+          </label>
+          <label class="check-admin">
+            <input name="activo" type="checkbox" checked />
+            Activo
+          </label>
+        </div>
+        <button type="submit" class="boton-primario">Crear cliente</button>
+      </form>
+      <div class="lista-admin">${filas || '<p class="texto-suave">No hay clientes con crédito.</p>'}</div>
+    `;
+  }
+
   function htmlServidor(): string {
     if (!estado) {
       return `<p class="cargando">Cargando estado…</p>`;
@@ -626,9 +679,71 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
       conectarProductos();
     }
 
+    if (tab === 'creditos') {
+      conectarCreditos();
+    }
+
     if (tab === 'servidor') {
       conectarServidor();
     }
+  }
+
+  function leerClienteCreditoFormulario(formulario: HTMLFormElement): GuardarClienteCredito {
+    const datos = new FormData(formulario);
+    return {
+      nombre: String(datos.get('nombre') ?? '').trim(),
+      nota: String(datos.get('nota') ?? '').trim(),
+      activo: datos.get('activo') === 'on',
+    };
+  }
+
+  function conectarCreditos(): void {
+    const nuevo = contenedor.querySelector<HTMLFormElement>('#nuevo-cliente-credito');
+    nuevo?.addEventListener('submit', (evento) => {
+      evento.preventDefault();
+      const datos = leerClienteCreditoFormulario(nuevo);
+      if (!datos.nombre) {
+        toast('Escriba el nombre del cliente.', 'error');
+        return;
+      }
+
+      void (async () => {
+        try {
+          await api.adminCrearClienteCredito(token!, datos);
+          await recargar();
+          render();
+          toast('Cliente de crédito creado.');
+        } catch (excepcion) {
+          manejarError(excepcion);
+        }
+      })();
+    });
+
+    contenedor.querySelectorAll<HTMLFormElement>('[data-cliente-credito-id]').forEach((formulario) => {
+      formulario.addEventListener('submit', (evento) => {
+        evento.preventDefault();
+        const datos = leerClienteCreditoFormulario(formulario);
+        if (!datos.nombre) {
+          toast('Escriba el nombre del cliente.', 'error');
+          return;
+        }
+
+        void (async () => {
+          try {
+            await api.adminActualizarClienteCredito(
+              token!,
+              Number(formulario.dataset.clienteCreditoId),
+              datos,
+            );
+            await recargar();
+            render();
+            toast('Cliente de crédito guardado.');
+          } catch (excepcion) {
+            manejarError(excepcion);
+          }
+        })();
+      });
+    });
   }
 
   function leerCategoriaFormulario(formulario: HTMLFormElement): { nombre: string; orden: number; activa: boolean } {

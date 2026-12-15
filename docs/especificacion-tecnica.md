@@ -88,9 +88,13 @@ Estos puntos faltaban o eran inconsistentes en la v1.0; impleméntalos así:
 
 **Reportes:** resumen diario (órdenes, productos, cantidades, precio unitario, subtotal, total general); impresión manual del reporte.
 
+**Créditos y abonos (extensión aprobada):** clientes autorizados administrados con PIN, comandas a crédito, abonos parciales o liquidación total, sincronización FIFO de estados, anulación con PIN y comprobante manual opcional (ver 6.7, 8.4 y 9.5).
+
+**Gastos misceláneos diarios (extensión aprobada):** registro rápido sin PIN de concepto y monto, consulta por fecha, total de gastos vigentes, anulación con PIN y motivo opcional sin borrado físico; el reporte diario desglosa gastos y neto (ver 6.8, 8.6, 9.6 y 10.2).
+
 ## 3.2. Excluido (no implementar en la v1.x sin revisión explícita)
 
-Inventario; productos lácteos; créditos/fiado; cuentas por cobrar; abonos; cancelación de órdenes; modificación de órdenes confirmadas; pedidos programados; mesas; división de cuentas; facturación fiscal; gastos; contabilidad; múltiples sucursales; múltiples dispositivos de registro; app independiente de cocina; app nativa Android; ROM personalizada.
+Inventario; productos lácteos; cancelación de órdenes; modificación de órdenes confirmadas; pedidos programados; mesas; división de cuentas; facturación fiscal; contabilidad; múltiples sucursales; múltiples dispositivos de registro; app independiente de cocina; app nativa Android; ROM personalizada. Los módulos de créditos/abonos y gastos misceláneos ya fueron incorporados como extensiones aprobadas.
 
 ---
 
@@ -270,6 +274,21 @@ Antes de confirmar se muestra: nombre, tipo de pedido, productos, cantidades, pr
 - Áreas táctiles ≥ 48 px, tipografía legible, sin zoom accidental, `manifest.webmanifest` con íconos, orientación vertical.
 - Navegación sin recargas completas; listas paginadas; la impresión no bloquea la interfaz.
 
+## 6.7. Clientes con crédito autorizado
+- Solo los clientes registrados y activos en `ClienteCredito` pueden recibir crédito. La lista se administra con PIN desde Administración.
+- En **Nuevo pedido** se puede marcar opcionalmente **Cargar a crédito** y elegir un cliente activo; la PWA rellena el nombre oficial y envía `clienteCreditoId`. El servidor valida existencia y actividad y asigna `EstadoPago = A_CREDITO`.
+- Desde **Órdenes → detalle** una comanda `SIN_PAGAR` puede pasarse a crédito con **Pasar a crédito** eligiendo obligatoriamente un cliente activo; no se acepta texto libre.
+- El apartado **Créditos** lista los clientes con su saldo pendiente y permite consultar movimientos, registrar abonos parciales o **Liquidar todo** (sin PIN, con confirmación explícita e `Idempotency-Key`) y, opcionalmente, imprimir un comprobante de forma manual.
+- Los abonos se anulan únicamente con PIN desde Administración/Créditos; nunca se borran físicamente.
+
+## 6.8. Gastos misceláneos diarios
+- En **Inicio** existe el acceso **GASTOS** (`#/gastos`). La pantalla permite registrar un gasto con **Concepto** (obligatorio, máximo 150 caracteres) y **Monto**, sin PIN.
+- Muestra chips con hasta 8 conceptos recientes/frecuentes para agilizar la captura, un selector de fecha operativa (por defecto la fecha actual del servidor) y el listado de gastos del día con hora, concepto, monto y estado.
+- El registro usa `Idempotency-Key`/`claveIdempotencia` y deshabilita el botón mientras envía, de modo que un doble toque o reintento no duplica el gasto.
+- Los gastos anulados siguen visibles marcados como **ANULADO** (con fecha y motivo si existen), pero no suman al total del día.
+- La anulación exige PIN administrativo y un motivo opcional; nunca elimina físicamente el gasto.
+- **Ventas del día** muestra las tarjetas **Gastos del día** y **Neto (Ventas - Gastos)**, y el detalle de gastos vigentes debajo de los productos vendidos.
+
 ---
 
 # 7. Modelo de datos
@@ -284,14 +303,20 @@ Precios como **enteros en centavos de Córdoba**. Fechas de creación/pago/impre
 
 **PlantillaPedidoDetalle**: Id, PlantillaId, ProductoId, Cantidad.
 
-**Comanda**: Id (GUID), FechaOperativa, NumeroDiario, TipoPedido (`PARA_AQUI`/`PARA_LLEVAR`), NombreCliente, ObservacionesGenerales, FechaCreacion, TotalCentavos, EstadoPago (`SIN_PAGAR`/`PAGADA`), FechaPago, ClaveIdempotencia, HuellaSolicitud.
-Restricciones: único (FechaOperativa, NumeroDiario); único ClaveIdempotencia; nombre obligatorio; total calculado por el servidor.
+**Comanda**: Id (GUID), FechaOperativa, NumeroDiario, TipoPedido (`PARA_AQUI`/`PARA_LLEVAR`), NombreCliente, ObservacionesGenerales, ClienteCreditoId (opcional, FK Restrict), FechaCreacion, TotalCentavos, CantidadPlatos, CargoEmpaqueCentavos, EstadoPago (`SIN_PAGAR`/`A_CREDITO`/`PAGADA`), FechaPago, ClaveIdempotencia, HuellaSolicitud.
+Restricciones: único (FechaOperativa, NumeroDiario); único ClaveIdempotencia; nombre obligatorio; total calculado por el servidor. `ClienteCreditoId != null` identifica históricamente una comanda de crédito aunque ya esté `PAGADA`.
 
 **DetalleComanda**: Id, ComandaId, NumeroRonda (default `1`), ProductoId, NombreProducto (histórico), Cantidad, PrecioUnitarioCentavos (histórico), SubtotalCentavos, Observaciones.
 
-**TrabajoImpresion**: Id (GUID), ComandaId (nullable), NumeroIntento, NumeroRonda (default `1`), TipoImpresion (`ORIGINAL`/`REIMPRESION`/`ADICION`/`REPORTE_DIARIO`), Estado, FechaCreacion, FechaEnvio, FechaResultado, MensajeError, IdTransporte, FechaReporte.
+**TrabajoImpresion**: Id (GUID), ComandaId (nullable), ClienteCreditoId (nullable, FK Restrict), NumeroIntento, NumeroRonda (default `1`), TipoImpresion (`ORIGINAL`/`REIMPRESION`/`ADICION`/`REPORTE_DIARIO`/`COMPROBANTE_CREDITO`), Estado, FechaCreacion, FechaEnvio, FechaResultado, MensajeError, IdTransporte, FechaReporte.
 
 **AdicionComanda**: Id (GUID), ComandaId, NumeroRonda, ClaveIdempotencia (único), HuellaSolicitud, SubtotalCentavos, FechaCreacion, TrabajoImpresionId (único). Registra cada ronda de productos agregada a una comanda existente; `ClaveIdempotencia` es única a nivel de adiciones para evitar duplicados.
+
+**ClienteCredito**: Id, Nombre (obligatorio, máx. 80, único), Nota (opcional, máx. 150), Activo, FechaCreacion. No se elimina físicamente si tiene historial.
+
+**AbonoCredito**: Id (GUID), ClienteCreditoId (FK), MontoCentavos (> 0), Nota (opcional, máx. 200), FechaCreacion, FechaOperativa, ClaveIdempotencia (único), HuellaSolicitud, Anulado, FechaAnulacion, MotivoAnulacion (opcional). Los abonos anulados se conservan con `Anulado = true`.
+
+**GastoMiscelaneo**: Id (GUID), FechaOperativa (string `yyyy-MM-dd`, índice), FechaCreacion (UTC), Concepto (obligatorio, máx. 150), MontoCentavos (> 0, check en BD), ClaveIdempotencia (único, máx. 100), HuellaSolicitud (SHA-256), Anulado, FechaAnulacion (opcional), MotivoAnulacion (opcional, máx. 200). Los gastos nunca se eliminan; los anulados se conservan marcados con `Anulado = true`.
 
 **Configuración de administración**: PIN administrativo almacenado como **hash con sal** (PBKDF2), nunca en claro.
 
@@ -310,11 +335,30 @@ Consecutiva por día (001, 002, …), reiniciada al cambiar la fecha operativa d
 ## 8.3. Precios históricos
 Cada detalle guarda nombre y precio vigentes al crear la orden. Cambios posteriores del catálogo no afectan órdenes existentes.
 
-## 8.4. Estado de pago
-Solo `SIN_PAGAR` y `PAGADA`. Toda orden nace `SIN_PAGAR`. Marcar como pagada registra `FechaPago`. La operación es idempotente (volver a marcar una pagada no cambia la fecha). No hay créditos, abonos, pagos parciales, saldos ni métodos de pago. No existe la acción "des-pagar" en la v1.x.
+## 8.4. Estado de pago y crédito
+Estados: `SIN_PAGAR`, `A_CREDITO` y `PAGADA`. Toda orden nace `SIN_PAGAR`, salvo que se cree con un `ClienteCreditoId` activo, en cuyo caso nace `A_CREDITO`. Marcar como pagada una comanda `SIN_PAGAR` registra `FechaPago` y es idempotente; no existe la acción "des-pagar" general.
+
+Para clientes autorizados de `ClienteCredito`:
+- Solo se puede asignar crédito a un cliente existente y activo; nunca a texto libre ni a un cliente inactivo. Crear/editar/activar/desactivar clientes requiere PIN administrativo.
+- Una comanda `SIN_PAGAR` puede pasarse a crédito con `PUT /api/comandas/{id}/credito`; queda `A_CREDITO`, con `ClienteCreditoId` y sin `FechaPago`. Una comanda `PAGADA` o ya asignada a crédito se rechaza con `409`.
+- El saldo pendiente del cliente es `total de comandas con ClienteCreditoId − total de abonos vigentes (Anulado = false)`.
+- Cada abono (`MontoCentavos > 0`, `<= saldo pendiente`) es idempotente por `Idempotency-Key`/`ClaveIdempotencia`; misma clave y huella devuelve el abono original (`200`), huella distinta `409`.
+- Tras cualquier cambio en la cuenta (comanda a crédito, adición a comanda `A_CREDITO`, abono o anulación) se recalcula el estado de las comandas del cliente en la misma transacción y en orden FIFO (`FechaCreacion`, `NumeroDiario`): las cubiertas por los abonos vigentes quedan `PAGADA` con `FechaPago` igual a la fecha del último abono que las cubrió; las pendientes quedan `A_CREDITO` con `FechaPago = null`.
+- Los abonos nunca se borran: la anulación con PIN marca `Anulado = true`, `FechaAnulacion` y `MotivoAnulacion`, y recalcula FIFO; las comandas que dejan de estar cubiertas vuelven a `A_CREDITO`.
+- Las comandas `A_CREDITO` con `CantidadPlatos == 1` permiten adiciones como las `SIN_PAGAR`; las adiciones suman al total y al saldo del cliente y no recobran empaque.
+- El comprobante de crédito se imprime únicamente de forma manual y opcional; nunca es automático.
 
 ## 8.5. Órdenes definitivas y adiciones
 Las líneas ya confirmadas de una comanda no se editan, borran ni cancelan; no existen endpoints de edición o cancelación de líneas. Como excepción controlada, en comandas `SIN_PAGAR` con `CantidadPlatos == 1` se permite agregar productos en rondas/adiciones: solo se insertan líneas nuevas con el precio vigente, las líneas originales permanecen intactas y el total se incrementa por el subtotal agregado. Si la comanda original es `PARA_LLEVAR`, la adición **no** modifica `CargoEmpaqueCentavos` ni vuelve a cobrar empaque. Las comandas `PAGADA` o con `CantidadPlatos > 1` rechazan adiciones con `409 Conflict`.
+
+## 8.6. Gastos misceláneos
+- Un gasto solo requiere `Concepto` (obligatorio, 1 a 150 caracteres, sin caracteres de control, recortado) y `MontoCentavos > 0`; no se aceptan campos adicionales para fechas ni totales.
+- El servidor asigna `FechaOperativa` y `FechaCreacion` con la fecha/hora oficial del comedor (`RelojComedor`); el cliente no las envía.
+- El registro no pide PIN, pero exige `Idempotency-Key` o `claveIdempotencia` (máx. 100). Se serializa con `BloqueoComedor.Comandas`: misma clave y misma huella (concepto + monto) devuelve `200` con el gasto original; huella distinta devuelve `409`; datos inválidos o sin clave devuelven `400`; un gasto nuevo responde `201`.
+- `GET /api/gastos?fecha=` (sin fecha usa la fecha operativa actual) devuelve todos los gastos de la fecha, incluidos los anulados, el total de gastos vigentes y hasta 8 conceptos recientes distintos no anulados.
+- La anulación requiere PIN administrativo y es idempotente: marca `Anulado = true`, `FechaAnulacion` y `MotivoAnulacion` opcional (máx. 200); nunca borra el registro. Repetirla devuelve el mismo gasto sin cambiar la fecha original de anulación.
+- El reporte diario mantiene `TotalCentavos` de ventas sin cambios y agrega `Gastos` (solo vigentes), `TotalGastosCentavos` y `NetoCentavos = TotalCentavos - TotalGastosCentavos` (puede ser negativo).
+- El ticket de reporte solo agrega la sección de gastos cuando hay gastos vigentes; sin gastos conserva exactamente el formato anterior.
 
 ---
 
@@ -329,7 +373,7 @@ Las líneas ya confirmadas de una comanda no se editan, borran ni cancelan; no e
 6. La cola de impresión procesa el trabajo en segundo plano.
 
 ## 9.2. Idempotencia
-Misma clave + misma huella → devolver la comanda original (`200`) sin crear otra ni otro trabajo. Misma clave + huella distinta → `409`. Si la conexión se cae después de guardar y antes de responder, el cliente recupera la operación con la misma clave. Las adiciones usan el mismo principio en `AdicionComanda.ClaveIdempotencia`: misma clave + misma huella → `200` con la adición original sin duplicar líneas ni trabajos; huella distinta → `409`.
+Misma clave + misma huella → devolver la comanda original (`200`) sin crear otra ni otro trabajo. Misma clave + huella distinta → `409`. Si la conexión se cae después de guardar y antes de responder, el cliente recupera la operación con la misma clave. Las adiciones usan el mismo principio en `AdicionComanda.ClaveIdempotencia`: misma clave + misma huella → `200` con la adición original sin duplicar líneas ni trabajos; huella distinta → `409`. Los abonos usan `AbonoCredito.ClaveIdempotencia` (única) y `HuellaSolicitud` (cliente, monto y nota): misma clave y huella → `200` con el abono original y sin duplicar saldo; huella distinta → `409`.
 
 ## 9.3. Reimpresiones
 Mantienen el número de comanda, no modifican la venta, crean un trabajo nuevo (`REIMPRESION`, `NumeroIntento` +1) y se imprimen con la marca visible **REIMPRESIÓN**. La reimpresión imprime la comanda completa actualizada, incluidas las adiciones. Nunca automáticas (ver 5.5).
@@ -342,6 +386,20 @@ Mantienen el número de comanda, no modifican la venta, crean un trabajo nuevo (
 5. En una transacción: calcula `max(NumeroRonda) + 1`, inserta los nuevos `DetalleComanda` con esa ronda, actualiza `TotalCentavos` sin tocar `CargoEmpaqueCentavos`, registra `AdicionComanda` y crea un `TrabajoImpresion` `ADICION`/`PENDIENTE` con `NumeroRonda` y `NumeroIntento` máximo + 1; luego notifica a la cola.
 6. La PWA muestra el número de comanda, el estado de impresión de la adición y permite volver a la comanda o al inicio.
 
+## 9.5. Créditos y abonos
+1. Un cliente activo de `ClienteCredito` se elige al crear una comanda (nace `A_CREDITO`) o al ejecutar **Pasar a crédito** sobre una comanda `SIN_PAGAR`.
+2. La comanda conserva `ClienteCreditoId` como referencia histórica aunque luego pase a `PAGADA`.
+3. Un abono parcial o una liquidación total se registran sin PIN con confirmación explícita e `Idempotency-Key`; si la red falla, el reintento reutiliza la misma clave para recuperar el abono original sin duplicarlo.
+4. En la misma transacción del abono (o anulación, o adición a una comanda `A_CREDITO`) se ejecuta la sincronización FIFO de estados de todas las comandas del cliente.
+5. La anulación de un abono requiere PIN administrativo, marca `Anulado = true` con fecha/motivo y recalcula FIFO; nunca elimina el registro.
+6. El comprobante de crédito se encola solo mediante acción manual desde la cuenta del cliente.
+
+## 9.6. Registro y anulación de gastos
+1. La PWA envía concepto, monto y clave de idempotencia a `POST /api/gastos`; si la red falla, el reintento reutiliza la misma clave para recuperar el gasto original sin duplicarlo.
+2. El servidor valida, asigna fecha operativa y fecha de creación, y guarda el gasto dentro del bloqueo compartido.
+3. El gasto aparece en el listado y suma al total del día; también se refleja en Ventas del día y en el reporte impreso.
+4. Para anularlo, la PWA solicita PIN administrativo, motivo opcional y llama a `POST /api/admin/gastos/{id}/anular`; el gasto queda marcado como anulado y deja de sumar, sin borrarse.
+
 ---
 
 # 10. API REST
@@ -352,15 +410,30 @@ Validar parámetros, limitar resultados (paginación), devolver errores estructu
 `GET /api/categorias` · `GET /api/productos` (activos) · `GET /api/plantillas`
 
 ## 10.2. Comandas
-`POST /api/comandas` (cabecera `Idempotency-Key` o campo en el cuerpo) · `POST /api/comandas/{id}/adiciones` (cabecera `Idempotency-Key` o campo `claveIdempotencia`, con `lineas`; solo `SIN_PAGAR` y `CantidadPlatos == 1`) · `GET /api/comandas?fecha=&estadoPago=&q=&pagina=` · `GET /api/comandas/{id}` · `GET /api/comandas/por-numero/{fecha}/{numero}` · `PUT /api/comandas/{id}/pago`
+`POST /api/comandas` (cabecera `Idempotency-Key` o campo en el cuerpo; admite `clienteCreditoId` opcional para crear `A_CREDITO`) · `POST /api/comandas/{id}/adiciones` (cabecera `Idempotency-Key` o campo `claveIdempotencia`, con `lineas`; permite `SIN_PAGAR` o `A_CREDITO` con `CantidadPlatos == 1`) · `PUT /api/comandas/{id}/credito` (cuerpo `{ clienteCreditoId }` obligatorio; solo desde `SIN_PAGAR`, cliente activo) · `GET /api/comandas?fecha=&estadoPago=&q=&pagina=` (filtra `SIN_PAGAR`, `A_CREDITO` o `PAGADA`) · `GET /api/comandas/{id}` · `GET /api/comandas/por-numero/{fecha}/{numero}` · `PUT /api/comandas/{id}/pago`
 
 La adición responde `201 Created` al crear una ronda nueva y `200 OK` con `reutilizada=true` cuando repite la misma clave y huella; una clave con huella distinta devuelve `409 Conflict`, igual que una comanda pagada o con varios platos. No existen endpoints de modificación ni cancelación de líneas.
+
+Créditos públicos (sin PIN):
+- `GET /api/creditos/clientes` (lista con saldo pendiente, órdenes pendientes y última actividad; `?activos=true` para el selector de pedidos).
+- `GET /api/creditos/clientes/{id}` (detalle con cargos, abonos y totales).
+- `POST /api/creditos/clientes/{id}/abonos` (cabecera `Idempotency-Key` o campo `claveIdempotencia`, `montoCentavos`, `nota`; valida saldo y recalcula FIFO).
+- `POST /api/creditos/clientes/{id}/imprimir` (encola manualmente un `COMPROBANTE_CREDITO`).
+
+Créditos administrativos (protegidos por PIN bajo `/api/admin/*`):
+- `GET|POST /api/admin/creditos/clientes` y `PUT /api/admin/creditos/clientes/{id}` (crear/editar nombre, nota y activo).
+- `POST /api/admin/creditos/abonos/{abonoId}/anular` (anular con motivo opcional y recalcular FIFO).
+
+Gastos misceláneos:
+- `GET /api/gastos?fecha=` (fecha opcional, por defecto la fecha operativa actual; devuelve gastos, total vigente y hasta 8 conceptos recientes).
+- `POST /api/gastos` (cabecera `Idempotency-Key` o campo `claveIdempotencia`, `concepto`, `montoCentavos`; `201` nuevo, `200` reintento idempotente, `409` clave con datos distintos, `400` validación).
+- `POST /api/admin/gastos/{id}/anular` (protegido por PIN; cuerpo opcional `{ motivo }`; idempotente, sin borrado físico).
 
 ## 10.3. Impresión
 `GET /api/impresion/estado` (transporte, nombre de impresora, salud, cola pendiente, último trabajo) · `GET /api/impresion/comanda/{id}` (trabajos y estados) · `POST /api/impresion/comanda/{id}/reimprimir`
 
 ## 10.4. Reportes
-`GET /api/reportes/ventas-diarias?fecha=` · `POST /api/reportes/ventas-diarias/imprimir?fecha=` (solicitar impresión es una acción con efecto: usa POST; la v1.0 listaba GET, se corrige aquí)
+`GET /api/reportes/ventas-diarias?fecha=` · `POST /api/reportes/ventas-diarias/imprimir?fecha=` (solicitar impresión es una acción con efecto: usa POST; la v1.0 listaba GET, se corrige aquí). El reporte incluye `TotalCreditoGeneradoCentavos` (comandas con `ClienteCreditoId` de esa fecha operativa) y `TotalAbonosCreditoCentavos` (abonos vigentes con esa `FechaOperativa`), además de las ventas totales y productos. También incluye `Gastos` (gastos vigentes de la fecha, ordenados por creación), `TotalGastosCentavos` y `NetoCentavos = TotalCentavos - TotalGastosCentavos`; `TotalCentavos` sigue siendo solo el total de ventas.
 
 ## 10.5. Salud y administración
 `GET /api/salud`. Protegido por PIN (token de sesión corto en cabecera, límite de intentos): `POST /api/admin/login`; CRUD de categorías, productos (incluye cambiar precio y activar/desactivar) y plantillas (con componentes) bajo `/api/admin/*`; `GET /api/admin/estado` (versión, uptime, tamaño de BD, último respaldo, salud de impresora); `POST /api/admin/impresion/prueba` (ticket de prueba); `POST /api/admin/respaldo` (respaldo inmediato).
@@ -377,7 +450,9 @@ Generados por `TicketRenderer` respetando `Columns`. Texto codificado con el cod
 
 **Ticket de adición:** se envía solo con los ítems nuevos de la ronda. Encabezado destacado `*** AGREGADO A COMANDA {Número} ***` y `ADICIÓN #{NumeroRonda}`; fecha y hora de la adición; tipo de pedido; cliente; líneas `cantidad x producto` con observaciones únicamente de esa ronda; `Subtotal adición`; `Nuevo total comanda` acumulado; marca al pie `ADICIÓN A COCINA`; avance y corte. No repite los artículos originales.
 
-**Reporte diario (impresión manual):** establecimiento; fecha; cantidad de órdenes; por producto: cantidad, precio unitario, subtotal; total general. Distinto de una comanda y sin crear órdenes.
+**Comprobante de crédito (impresión manual opcional):** encabezado del establecimiento; título **COMPROBANTE DE CRÉDITO**; fecha/hora; cliente y nota; último abono vigente si existe (monto, fecha y nota); saldo pendiente actual; marca de fin; avance y corte. Solo se envía a la cola por acción manual desde la cuenta del cliente, nunca de forma automática.
+
+**Reporte diario (impresión manual):** establecimiento; fecha; cantidad de órdenes; por producto: cantidad, precio unitario, subtotal; total general. Distinto de una comanda y sin crear órdenes. Si hay gastos vigentes, después de `TOTAL GENERAL` imprime `GASTOS DEL DÍA`, cada `Concepto` con su monto, `TOTAL GASTOS` y `NETO (VENTAS - GASTOS)`; sin gastos vigentes conserva el formato original sin esa sección.
 
 Ejemplo orientativo a 48 columnas (ajusta al valor calibrado):
 
@@ -475,9 +550,9 @@ La estructura puede ajustarse, pero se conserva la separación entre interfaz, A
 - Registro definitivo **antes** de imprimir.
 - Precios históricos inmutables y aritmética entera en centavos.
 - Estados de impresión independientes del estado de la comanda; sin reintentos automáticos tras aceptación por el spooler.
-- Control de pago limitado a PAGADA / SIN_PAGAR.
+- Control de pago PAGADA / SIN_PAGAR / A_CREDITO, con créditos y abonos como extensión aprobada.
 - Sin cancelaciones ni modificaciones tras confirmar.
-- Reportes exclusivos del comedor; sin inventario, créditos ni facturación fiscal.
+- Reportes exclusivos del comedor; sin inventario ni facturación fiscal. Los módulos de créditos y gastos misceláneos son extensiones aprobadas.
 
 ---
 

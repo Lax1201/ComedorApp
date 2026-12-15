@@ -9,6 +9,7 @@ public enum TipoPedido
 public enum EstadoPago
 {
     SIN_PAGAR,
+    A_CREDITO,
     PAGADA,
 }
 
@@ -18,6 +19,7 @@ public enum TipoImpresion
     REIMPRESION,
     ADICION,
     REPORTE_DIARIO,
+    COMPROBANTE_CREDITO,
 }
 
 public enum EstadoImpresion

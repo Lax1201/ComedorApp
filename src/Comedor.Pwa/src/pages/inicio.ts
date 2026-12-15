@@ -87,6 +87,14 @@ export async function renderInicio(contenedor: HTMLElement): Promise<() => void>
           <strong>VENTAS DEL DÍA</strong>
           <small>Resumen e impresión del reporte</small>
         </a>
+        <a class="boton-acceso-secundario" href="#/creditos">
+          <strong>CRÉDITOS</strong>
+          <small>Clientes, saldos y abonos</small>
+        </a>
+        <a class="boton-acceso-secundario" href="#/gastos">
+          <strong>GASTOS</strong>
+          <small>Registro de gastos del día</small>
+        </a>
       </div>
 
       ${reporte

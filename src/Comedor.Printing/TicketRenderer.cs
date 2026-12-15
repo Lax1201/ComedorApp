@@ -338,6 +338,77 @@ public sealed class TicketRenderer
         return b.Construir();
     }
 
+    public byte[] TicketComprobanteCredito(TicketCreditoModelo modelo)
+    {
+        ArgumentNullException.ThrowIfNull(modelo);
+
+        var b = CrearBuilder();
+        b.Alinear(Alineacion.Centro)
+            .Negrita(true)
+            .Linea(_opciones.StoreName)
+            .Negrita(false)
+            .Separador('-');
+
+        var titulo = "COMPROBANTE DE CRÉDITO";
+        b.Negrita(true);
+        if (titulo.Length * 2 <= _opciones.Columns)
+        {
+            b.Tamano(2, 1);
+        }
+        else
+        {
+            b.Tamano(1, 2);
+        }
+
+        b.Linea(titulo)
+            .Tamano(1, 1)
+            .Negrita(false)
+            .Linea(modelo.FechaHoraLocal.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture))
+            .Alinear(Alineacion.Izquierda)
+            .Separador('-')
+            .Linea($"Cliente: {modelo.NombreCliente}");
+
+        if (!string.IsNullOrWhiteSpace(modelo.Nota))
+        {
+            b.Linea($"Nota: {modelo.Nota}");
+        }
+
+        b.Separador('-');
+
+        if (modelo.UltimoAbonoCentavos is > 0)
+        {
+            b.Linea($"Último abono: C$ {FormatearCordobas(modelo.UltimoAbonoCentavos.Value)}");
+            if (modelo.UltimoAbonoFechaHoraLocal is not null)
+            {
+                b.Linea($"    {modelo.UltimoAbonoFechaHoraLocal.Value.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(modelo.UltimoAbonoNota))
+            {
+                b.Linea($"    {modelo.UltimoAbonoNota}");
+            }
+        }
+        else
+        {
+            b.Linea("Sin abonos registrados.");
+        }
+
+        b.Separador('-')
+            .Negrita(true)
+            .LineaDosColumnas(
+                "SALDO PENDIENTE",
+                $"C$ {FormatearCordobas(modelo.SaldoPendienteCentavos)}")
+            .Negrita(false)
+            .Separador('=')
+            .Alinear(Alineacion.Centro)
+            .Linea("FIN DEL COMPROBANTE")
+            .Alinear(Alineacion.Izquierda)
+            .Avanzar(_opciones.FeedLinesBeforeCut)
+            .Cortar();
+
+        return b.Construir();
+    }
+
     public byte[] TicketReporteDiario(TicketReporteDiarioModelo modelo)
     {
         ArgumentNullException.ThrowIfNull(modelo);
@@ -374,8 +445,36 @@ public sealed class TicketRenderer
             .LineaDosColumnas(
                 "TOTAL GENERAL",
                 $"C$ {FormatearCordobas(modelo.TotalCentavos)}")
-            .Negrita(false)
-            .Separador('=')
+            .Negrita(false);
+
+        if (modelo.Gastos.Count > 0)
+        {
+            b.Separador('-')
+                .Alinear(Alineacion.Centro)
+                .Negrita(true)
+                .Linea("GASTOS DEL DÍA")
+                .Negrita(false)
+                .Alinear(Alineacion.Izquierda);
+
+            foreach (var gasto in modelo.Gastos)
+            {
+                b.LineaDosColumnas(
+                    gasto.Concepto,
+                    $"C$ {FormatearCordobas(gasto.MontoCentavos)}");
+            }
+
+            b.Separador('-')
+                .LineaDosColumnas(
+                    "TOTAL GASTOS",
+                    $"C$ {FormatearCordobas(modelo.TotalGastosCentavos)}")
+                .Negrita(true)
+                .LineaDosColumnas(
+                    "NETO (VENTAS - GASTOS)",
+                    $"C$ {FormatearCordobas(modelo.NetoCentavos)}")
+                .Negrita(false);
+        }
+
+        b.Separador('=')
             .Alinear(Alineacion.Centro)
             .Linea("FIN DEL REPORTE")
             .Alinear(Alineacion.Izquierda)
