@@ -291,7 +291,13 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
 - El pago es idempotente mediante un `UPDATE` condicionado a `SIN_PAGAR`; la primera operación
   registra `FechaPago` y las siguientes no la cambian.
 - La reimpresión es una acción humana que crea un trabajo `REIMPRESION` con `NumeroIntento`
-  máximo + 1. No existe endpoint de modificación ni cancelación de comandas.
+  máximo + 1. La reimpresión imprime la comanda completa actualizada, incluidas las adiciones.
+- Las adiciones usan el mismo bloqueo en proceso y una transacción: validan que la comanda esté
+  `SIN_PAGAR` y tenga `CantidadPlatos == 1`, asignan `max(NumeroRonda) + 1`, insertan nuevas
+  líneas con el precio vigente, actualizan `TotalCentavos` sin tocar `CargoEmpaqueCentavos` y
+  crean `AdicionComanda` + `TrabajoImpresion` `ADICION`/`PENDIENTE`. La idempotencia se guarda
+  en `AdicionComanda.ClaveIdempotencia` (única) con su huella; misma clave y huella devuelve
+  `200`, huella distinta `409`. No existe endpoint para editar ni cancelar líneas.
 
 ### 15.4 Cola de impresión y recuperación
 
@@ -381,12 +387,14 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
 
 ### 15.9 Pruebas y verificación
 
-- Pruebas .NET: **77** (49 de impresión + 28 de API). Pruebas PWA: **23**.
+- Pruebas .NET: **92** (53 de impresión + 39 de API). Pruebas PWA: **38**.
 - Cubren: bytes ESC/POS, tickets, monitor, idempotencia concurrente, numeración, totales,
   precios históricos, recuperación al reiniciar, cola con `FakeTransport`, pago idempotente,
-  reimpresión, reportes, respaldo consistente, administración con PIN y opciones de preparación
+  reimpresión, reportes, respaldo consistente, administración con PIN, opciones de preparación
   obligatorias (rechazo sin opción/opción inválida, persistencia y cancelación atómica del plato
-  rápido en la PWA).
+  rápido en la PWA), cargo automático de empaque para llevar (total, ticket, reporte y UI),
+  cantidad de platos iguales, copia de pedidos para otro cliente y adiciones por rondas
+  (idempotencia, rechazo de comandas pagadas o de varios platos, ticket exclusivo y reporte).
 - Prueba de humo manual: API publicada, PWA servida, login administrativo, respaldo y prueba de
   impresión; HTTPS con certificado generado y SAN verificada.
 - Pendiente de verificación **física/Android** (no se puede automatizar aquí): instalación de la
@@ -416,6 +424,26 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
   comanda que omita la preparación o envíe una opción no configurada. La PWA resuelve las
   opciones de los platos rápidos desde el catálogo; si se cancela una selección, no agrega
   ninguno de sus componentes.
+- Los pedidos PARA_LLEVAR suman automáticamente C$ 5.00 (500 centavos) de empaque en el servidor
+  (el cliente nunca envía el total); `Comanda.CargoEmpaqueCentavos` tiene valor por defecto `0`
+  para órdenes históricas. El cargo se expone en la API, se imprime antes del total en el ticket
+  de cocina, se muestra en el detalle y se agrega al reporte diario como la línea agrupada
+  "Empaque para llevar" (cantidad de comandas con cargo, precio unitario y subtotal).
+- `Comanda.CantidadPlatos` (default `1`, máximo `50`) multiplica las cantidades reales de
+  `DetalleComanda`, el empaque y el total; se incluye en la huella de idempotencia. El ticket de
+  cocina muestra el banner `*** N PLATOS IGUALES ***`, la cantidad por plato y el empaque total.
+  La PWA permite repetir el pedido para otro cliente o copiarlo desde el detalle usando el
+  catálogo activo, con nombre vacío y una clave de idempotencia nueva.
+- Las adiciones por rondas solo se permiten en comandas `SIN_PAGAR` de un plato; la PWA oculta
+  el botón en los demás casos y el backend rechaza con `409`. El modo adición reutiliza el
+  catálogo, platos rápidos y modal de preparación existentes, mantiene borrador/clave propios
+  en `localStorage`, no muestra control de platos y no suma empaque. El ticket de adición
+  imprime únicamente los ítems de la ronda nueva con subtotal agregado, nuevo total acumulado y
+  marca `ADICIÓN A COCINA`.
+- La vista previa de tickets (`/api/impresion/comanda/{id}/vista-previa` y
+  `/api/impresion/reporte/{fecha}/vista-previa`) reutiliza el mismo `TicketRenderer` y modelo que
+  la impresión real, pero devuelve el texto decodificado sin tocar el transporte ni la cola. La
+  PWA la muestra en un modal desde el resultado del pedido, el detalle de la comanda y Ventas.
 - La prueba de impresión administrativa no crea un `TrabajoImpresion` persistente; usa el
   servicio de pruebas de la Fase 1 y vive en memoria. La cola de comandas/reportes sí es
   persistente.

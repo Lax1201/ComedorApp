@@ -24,6 +24,8 @@ public sealed class ComedorDbContext : DbContext
 
     public DbSet<DetalleComanda> DetalleComandas => Set<DetalleComanda>();
 
+    public DbSet<AdicionComanda> AdicionesComanda => Set<AdicionComanda>();
+
     public DbSet<TrabajoImpresion> TrabajosImpresion => Set<TrabajoImpresion>();
 
     public DbSet<ConfiguracionAdministracion> ConfiguracionesAdministracion => Set<ConfiguracionAdministracion>();
@@ -108,6 +110,8 @@ public sealed class ComedorDbContext : DbContext
             entidad.Property(c => c.FechaOperativa).IsRequired().HasMaxLength(10);
             entidad.Property(c => c.NombreCliente).IsRequired().HasMaxLength(80);
             entidad.Property(c => c.ObservacionesGenerales).HasMaxLength(300);
+            entidad.Property(c => c.CantidadPlatos).HasDefaultValue(1);
+            entidad.Property(c => c.CargoEmpaqueCentavos).HasDefaultValue(0L);
             entidad.Property(c => c.ClaveIdempotencia).IsRequired().HasMaxLength(100);
             entidad.Property(c => c.HuellaSolicitud).IsRequired().HasMaxLength(64);
             entidad.Property(c => c.FechaCreacion).HasConversion<UtcDateTimeConverter>();
@@ -123,6 +127,7 @@ public sealed class ComedorDbContext : DbContext
         {
             entidad.ToTable("DetalleComandas");
             entidad.HasKey(d => d.Id);
+            entidad.Property(d => d.NumeroRonda).HasDefaultValue(1);
             entidad.Property(d => d.NombreProducto).IsRequired().HasMaxLength(120);
             entidad.Property(d => d.Observaciones).HasMaxLength(200);
             entidad.HasOne(d => d.Comanda)
@@ -142,10 +147,37 @@ public sealed class ComedorDbContext : DbContext
             });
         });
 
+        modelBuilder.Entity<AdicionComanda>(entidad =>
+        {
+            entidad.ToTable("AdicionesComanda");
+            entidad.HasKey(a => a.Id);
+            entidad.Property(a => a.NumeroRonda).HasDefaultValue(1);
+            entidad.Property(a => a.ClaveIdempotencia).IsRequired().HasMaxLength(100);
+            entidad.Property(a => a.HuellaSolicitud).IsRequired().HasMaxLength(64);
+            entidad.Property(a => a.FechaCreacion).HasConversion<UtcDateTimeConverter>();
+            entidad.HasIndex(a => a.ClaveIdempotencia).IsUnique();
+            entidad.HasIndex(a => new { a.ComandaId, a.NumeroRonda }).IsUnique();
+            entidad.HasIndex(a => a.TrabajoImpresionId).IsUnique();
+            entidad.HasOne(a => a.Comanda)
+                .WithMany(c => c.Adiciones)
+                .HasForeignKey(a => a.ComandaId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entidad.HasOne(a => a.TrabajoImpresion)
+                .WithMany()
+                .HasForeignKey(a => a.TrabajoImpresionId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entidad.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_AdicionesComanda_Ronda", "NumeroRonda > 0");
+                t.HasCheckConstraint("CK_AdicionesComanda_Subtotal", "SubtotalCentavos >= 0");
+            });
+        });
+
         modelBuilder.Entity<TrabajoImpresion>(entidad =>
         {
             entidad.ToTable("TrabajosImpresion");
             entidad.HasKey(t => t.Id);
+            entidad.Property(t => t.NumeroRonda).HasDefaultValue(1);
             entidad.Property(t => t.FechaCreacion).HasConversion<UtcDateTimeConverter>();
             entidad.Property(t => t.FechaEnvio).HasConversion<UtcDateTimeConverter>();
             entidad.Property(t => t.FechaResultado).HasConversion<UtcDateTimeConverter>();

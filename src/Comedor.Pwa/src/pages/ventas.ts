@@ -2,6 +2,10 @@ import { api, ErrorApi } from '../api';
 import { formatearCordobas, formatearFechaOperativa } from '../format';
 import type { ReporteDiario } from '../models';
 import { escapeHtml, mostrarCargando, toast } from '../ui';
+import {
+  cerrarVistaPreviaTicket,
+  mostrarVistaPreviaTicket,
+} from '../vistaPreviaTicket';
 
 export async function renderVentas(contenedor: HTMLElement): Promise<() => void> {
   mostrarCargando(contenedor, 'Cargando reporte…');
@@ -127,6 +131,9 @@ export async function renderVentas(contenedor: HTMLElement): Promise<() => void>
 
               ${productosHtml}
 
+              <button type="button" class="boton-secundario boton-ancho" id="ver-ticket-reporte">
+                Ver ticket del reporte
+              </button>
               <button type="button" class="boton-primario boton-ancho" id="imprimir-reporte" ${imprimiendo ? 'disabled' : ''}>
                 ${imprimiendo ? 'Solicitando impresión…' : 'Imprimir reporte'}
               </button>
@@ -159,9 +166,33 @@ export async function renderVentas(contenedor: HTMLElement): Promise<() => void>
       void cargar();
     });
 
+    contenedor.querySelector('#ver-ticket-reporte')?.addEventListener('click', () => {
+      void verTicketReporte();
+    });
+
     contenedor.querySelector('#imprimir-reporte')?.addEventListener('click', () => {
       void imprimir();
     });
+  }
+
+  async function verTicketReporte(): Promise<void> {
+    try {
+      const vista = await api.vistaPreviaReporte(fecha);
+      if (limpiado) {
+        return;
+      }
+
+      mostrarVistaPreviaTicket(vista.titulo, vista.texto);
+    } catch (excepcion) {
+      if (limpiado) {
+        return;
+      }
+
+      toast(
+        excepcion instanceof ErrorApi ? excepcion.message : 'No se pudo mostrar el ticket del reporte.',
+        'error',
+      );
+    }
   }
 
   async function imprimir(): Promise<void> {
@@ -207,6 +238,7 @@ export async function renderVentas(contenedor: HTMLElement): Promise<() => void>
 
   return () => {
     limpiado = true;
+    cerrarVistaPreviaTicket();
   };
 }
 

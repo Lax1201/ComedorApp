@@ -36,6 +36,35 @@ public static class ComandasEndpoints
                 return Results.Ok(resultado.Comanda);
             });
 
+        app.MapPost(
+            "/api/comandas/{id:guid}/adiciones",
+            async (Guid id, HttpRequest http, ComandaService servicio, CancellationToken ct) =>
+            {
+                var (solicitud, error) = await ApiHttp.LeerJsonAsync<CrearAdicionRequest>(http, ct);
+                if (error is not null)
+                {
+                    return error;
+                }
+
+                var claveCabecera = http.Headers["Idempotency-Key"].ToString();
+                var resultado = await servicio.AgregarAdicionAsync(id, solicitud, claveCabecera, ct);
+
+                if (resultado.Adicion is null)
+                {
+                    return ApiHttp.Problema(
+                        resultado.Codigo,
+                        resultado.Titulo ?? "No se pudo agregar la adición",
+                        resultado.Detalle ?? "Revise la solicitud.");
+                }
+
+                if (resultado.Codigo == 201)
+                {
+                    return Results.Created($"/api/comandas/{id}", resultado.Adicion);
+                }
+
+                return Results.Ok(resultado.Adicion);
+            });
+
         app.MapGet(
             "/api/comandas",
             async (

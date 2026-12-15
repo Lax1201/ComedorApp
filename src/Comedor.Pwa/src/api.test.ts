@@ -17,6 +17,8 @@ const comanda: ComandaResumen = {
   tipoPedido: 'PARA_AQUI',
   nombreCliente: 'Peña',
   totalCentavos: 9500,
+  cargoEmpaqueCentavos: 0,
+  cantidadPlatos: 1,
   estadoPago: 'SIN_PAGAR',
   estadoImpresion: 'PENDIENTE',
   fechaCreacion: '2026-12-07T18:00:00Z',
@@ -38,6 +40,7 @@ function borrador(): Borrador {
       },
     ],
     observacionesGenerales: 'servir rápido',
+    cantidadPlatos: 1,
     claveIdempotencia: 'clave-prueba',
     actualizadoEn: '2026-12-07T18:00:00Z',
   };
@@ -70,8 +73,48 @@ describe('api', () => {
       tipoPedido: 'PARA_AQUI',
       nombreCliente: 'Peña',
       observacionesGenerales: 'servir rápido',
+      cantidadPlatos: 1,
       lineas: [{ productoId: 7, cantidad: 2, observaciones: 'sin sal' }],
       claveIdempotencia: 'clave-prueba',
+    });
+  });
+
+  it('envía una adición con Idempotency-Key y líneas normalizadas', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      respuesta(201, {
+        id: '44444444-4444-4444-8444-444444444444',
+        comandaId: comanda.id,
+        numeroRonda: 2,
+        subtotalCentavos: 1500,
+        trabajoImpresionId: '55555555-5555-4555-8555-555555555555',
+        comanda: { ...comanda, totalCentavos: 11000 },
+        reutilizada: false,
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const lineas = [
+      {
+        productoId: 7,
+        nombre: 'Café',
+        precioCentavos: 1500,
+        cantidad: 1,
+        observaciones: ' Revuelto ',
+      },
+    ];
+    const resultado = await api.crearAdicion(comanda.id, lineas, 'clave-adicion');
+
+    expect(resultado.numeroRonda).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const llamada = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(llamada[0]).toBe(`/api/comandas/${comanda.id}/adiciones`);
+    expect(llamada[1].method).toBe('POST');
+    const cabeceras = new Headers(llamada[1].headers);
+    expect(cabeceras.get('Idempotency-Key')).toBe('clave-adicion');
+    const cuerpo = JSON.parse(String(llamada[1].body));
+    expect(cuerpo).toEqual({
+      claveIdempotencia: 'clave-adicion',
+      lineas: [{ productoId: 7, cantidad: 1, observaciones: 'Revuelto' }],
     });
   });
 

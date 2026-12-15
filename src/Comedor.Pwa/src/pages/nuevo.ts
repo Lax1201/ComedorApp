@@ -11,34 +11,54 @@ import {
   formatearCordobas,
   formatearFechaHora,
 } from '../format';
+import { crearBorradorCopiado } from '../copia';
 import {
   asegurarClave,
+  asegurarClaveAdicion,
   borrarBorrador,
+  borrarBorradorAdicion,
   guardarBorrador,
+  guardarBorradorAdicion,
   leerBorrador,
+  leerBorradorAdicion,
 } from '../idempotencia';
 import type {
+  AdicionRespuesta,
   Borrador,
   Categoria,
   ComandaResumen,
+  EstadoImpresion,
   LineaCarrito,
   Plantilla,
   Producto,
   TipoPedido,
 } from '../models';
+import {
+  CARGO_EMPAQUE_POR_PLATO_CENTAVOS,
+  MAX_CANTIDAD_PLATOS,
+  normalizarCantidadPlatos,
+} from '../reglas';
 import { navegar, type Ruta } from '../router';
 import { badgeImpresion, escapeHtml, mostrarCargando, toast } from '../ui';
+import {
+  cerrarVistaPreviaTicket,
+  mostrarVistaPreviaTicket,
+} from '../vistaPreviaTicket';
 
 interface EstadoNuevo {
   tipo: TipoPedido;
   nombreCliente: string;
   lineas: LineaCarrito[];
+  cantidadPlatos: number;
   claveIdempotencia: string;
   categorias: Categoria[];
   productos: Producto[];
   plantillas: Plantilla[];
   categoriaActiva: number | null;
   resultado: ComandaResumen | null;
+  resultadoAdicion: AdicionRespuesta | null;
+  estadoImpresionAdicion: EstadoImpresion | null;
+  comandaAdicion: ComandaResumen | null;
   enviando: boolean;
   borradorRecuperado: boolean;
   inicioPoll: number;
@@ -51,16 +71,23 @@ export async function renderNuevo(
   mostrarCargando(contenedor, 'Cargando catálogo…');
   document.title = `Pedido ${etiquetaTipo(ruta.tipo)} — Comedor`;
 
+  const comandaAdicionId = ruta.agregarA ?? null;
+  const esAdicion = comandaAdicionId !== null;
+
   const estado: EstadoNuevo = {
     tipo: ruta.tipo,
     nombreCliente: '',
     lineas: [],
+    cantidadPlatos: 1,
     claveIdempotencia: '',
     categorias: [],
     productos: [],
     plantillas: [],
     categoriaActiva: null,
     resultado: null,
+    resultadoAdicion: null,
+    estadoImpresionAdicion: null,
+    comandaAdicion: null,
     enviando: false,
     borradorRecuperado: false,
     inicioPoll: 0,
@@ -68,12 +95,14 @@ export async function renderNuevo(
 
   const borradorInicial = leerBorrador();
   if (
-    borradorInicial
+    !esAdicion
+    && borradorInicial
     && borradorInicial.tipo === ruta.tipo
     && (borradorInicial.lineas.length > 0 || borradorInicial.nombreCliente.trim().length > 0)
   ) {
     estado.nombreCliente = borradorInicial.nombreCliente;
     estado.lineas = borradorInicial.lineas;
+    estado.cantidadPlatos = borradorInicial.cantidadPlatos;
     estado.claveIdempotencia = borradorInicial.claveIdempotencia;
     estado.borradorRecuperado = true;
   }
@@ -111,6 +140,7 @@ export async function renderNuevo(
   const limpiar = (): void => {
     limpiado = true;
     cerrarModalActivo?.();
+    cerrarVistaPreviaTicket();
     detenerPoll();
     window.removeEventListener('resize', medirBarraSuperior);
     observadorBarra?.disconnect();
@@ -130,6 +160,46 @@ export async function renderNuevo(
       return limpiar;
     }
 
+    if (esAdicion) {
+      const detalle = await api.comanda(comandaAdicionId!);
+      if (limpiado) {
+        return limpiar;
+      }
+
+      const resumen = detalle.resumen;
+      const cantidadPlatos = normalizarCantidadPlatos(
+        detalle.cantidadPlatos ?? resumen.cantidadPlatos ?? 1,
+      );
+      if (resumen.estadoPago !== 'SIN_PAGAR' || cantidadPlatos !== 1) {
+        contenedor.innerHTML = `
+          <div class="mensaje-error">
+            <strong>No se pueden agregar productos a esta comanda.</strong>
+            <p>${resumen.estadoPago === 'PAGADA'
+              ? 'La comanda ya está pagada.'
+              : 'La comanda tiene varios platos iguales.'}</p>
+            <a class="boton-primario" href="#/ordenes/${encodeURIComponent(resumen.id)}">Volver a la comanda</a>
+          </div>
+        `;
+        return limpiar;
+      }
+
+      estado.comandaAdicion = resumen;
+      estado.tipo = resumen.tipoPedido;
+      estado.cantidadPlatos = 1;
+      const borradorAdicion = leerBorradorAdicion();
+      if (
+        borradorAdicion
+        && borradorAdicion.comandaId === resumen.id
+        && borradorAdicion.lineas.length > 0
+      ) {
+        estado.lineas = borradorAdicion.lineas;
+        estado.claveIdempotencia = borradorAdicion.claveIdempotencia;
+        estado.borradorRecuperado = true;
+      }
+
+      document.title = `Adición a comanda ${String(resumen.numeroDiario).padStart(3, '0')} — Comedor`;
+    }
+
     estado.categorias = categorias;
     estado.productos = productos;
     estado.plantillas = plantillas;
@@ -141,11 +211,13 @@ export async function renderNuevo(
 
     const mensaje = excepcion instanceof ErrorApi
       ? excepcion.message
-      : 'No se pudo cargar el catálogo.';
+      : esAdicion
+        ? 'No se pudo cargar la comanda.'
+        : 'No se pudo cargar el catálogo.';
     contenedor.innerHTML = `
       <div class="mensaje-error">
         <strong>${escapeHtml(mensaje)}</strong>
-        <p>Revise la conexión con la laptop del comedor.</p>
+        <p>${esAdicion ? 'Revise que la comanda exista y tenga conexión con el servidor.' : 'Revise la conexión con la laptop del comedor.'}</p>
         <button type="button" class="boton-primario" id="reintentar">Reintentar</button>
       </div>
     `;
@@ -166,18 +238,45 @@ export async function renderNuevo(
       nombreCliente: estado.nombreCliente.trim(),
       lineas: estado.lineas,
       observacionesGenerales: '',
+      cantidadPlatos: estado.cantidadPlatos,
       claveIdempotencia: estado.claveIdempotencia,
       actualizadoEn: new Date().toISOString(),
     };
   }
 
   function guardarSiAplica(): void {
+    if (esAdicion) {
+      if (!comandaAdicionId) {
+        return;
+      }
+
+      if (estado.lineas.length > 0) {
+        guardarBorradorAdicion({
+          comandaId: comandaAdicionId,
+          lineas: estado.lineas,
+          claveIdempotencia: estado.claveIdempotencia,
+          actualizadoEn: new Date().toISOString(),
+        });
+      } else {
+        borrarBorradorAdicion();
+      }
+      return;
+    }
+
     if (estado.nombreCliente.trim() || estado.lineas.length > 0) {
       guardarBorrador(borradorActual());
     }
   }
 
   function renderFormulario(): void {
+    document.title = esAdicion && estado.comandaAdicion
+      ? `Adición a comanda ${String(estado.comandaAdicion.numeroDiario).padStart(3, '0')} — Comedor`
+      : `Pedido ${etiquetaTipo(estado.tipo)} — Comedor`;
+
+    const numeroComandaAdicion = estado.comandaAdicion
+      ? String(estado.comandaAdicion.numeroDiario).padStart(3, '0')
+      : '';
+
     const categoriasHtml = [
       `<button type="button" class="chip ${estado.categoriaActiva === null ? 'chip-activo' : ''}" data-categoria="todas">Todas</button>`,
       ...estado.categorias.map(
@@ -206,12 +305,24 @@ export async function renderNuevo(
     contenedor.innerHTML = `
       <section class="pagina-pedido pedido-unificado">
         <div class="barra-pagina">
-          <a class="boton-volver" href="#/" aria-label="Volver al inicio">←</a>
+          <a class="boton-volver" href="${esAdicion && estado.comandaAdicion ? `#/ordenes/${encodeURIComponent(estado.comandaAdicion.id)}` : '#/'}" aria-label="Volver">←</a>
           <div>
-            <p class="etiqueta-superior">${escapeHtml(etiquetaTipo(estado.tipo))}</p>
-            <h1>Nuevo pedido</h1>
+            <p class="etiqueta-superior" id="etiqueta-tipo-pedido">${esAdicion ? 'Adición a comanda' : escapeHtml(etiquetaTipo(estado.tipo))}</p>
+            <h1>${esAdicion && estado.comandaAdicion
+              ? `Agregar a Comanda #${numeroComandaAdicion} (${escapeHtml(estado.comandaAdicion.nombreCliente)})`
+              : 'Nuevo pedido'}</h1>
           </div>
         </div>
+
+        ${esAdicion
+          ? `<div class="adicion-destino">
+               <span class="badge estado-proceso">${escapeHtml(etiquetaTipo(estado.tipo))}</span>
+               <small>Los productos nuevos se enviarán a cocina como una adición. No se modifica lo ya enviado.</small>
+             </div>`
+          : `<div class="selector-tipo-pedido" role="group" aria-label="Tipo de pedido">
+               <button type="button" class="chip ${estado.tipo === 'PARA_AQUI' ? 'chip-activo' : ''}" data-tipo-pedido="PARA_AQUI">Comer aquí</button>
+               <button type="button" class="chip ${estado.tipo === 'PARA_LLEVAR' ? 'chip-activo' : ''}" data-tipo-pedido="PARA_LLEVAR">Para llevar</button>
+             </div>`}
 
         ${estado.borradorRecuperado
           ? `<div class="banner-borrador" id="banner-borrador">
@@ -222,10 +333,12 @@ export async function renderNuevo(
 
         <div class="pedido-grid">
           <div class="pedido-columna-catalogo">
-            <label class="campo">
-              <span>Nombre del cliente *</span>
-              <input id="nombre-cliente" type="text" maxlength="80" autocomplete="off" placeholder="Nombre" value="${escapeHtml(estado.nombreCliente)}" />
-            </label>
+            ${esAdicion
+              ? ''
+              : `<label class="campo">
+                   <span>Nombre del cliente *</span>
+                   <input id="nombre-cliente" type="text" maxlength="80" autocomplete="off" placeholder="Nombre" value="${escapeHtml(estado.nombreCliente)}" />
+                 </label>`}
 
             ${plantillasHtml}
 
@@ -239,12 +352,28 @@ export async function renderNuevo(
             </section>
           </div>
 
-          <aside class="pedido-columna-orden" id="seccion-orden" aria-label="Orden actual">
+          <aside class="pedido-columna-orden" id="seccion-orden" aria-label="${esAdicion ? 'Adición a la comanda' : 'Orden actual'}">
+            ${esAdicion && estado.comandaAdicion
+              ? `<div class="orden-panel-destino">Comanda #${numeroComandaAdicion} · ${escapeHtml(estado.comandaAdicion.nombreCliente)}</div>`
+              : ''}
             <div class="lista-revision" id="orden-lineas"></div>
+            ${esAdicion
+              ? ''
+              : `<div class="orden-panel-platos">
+                   <span class="orden-panel-platos-etiqueta">Platos:</span>
+                   <div class="control-cantidad control-platos" role="group" aria-label="Cantidad de platos iguales">
+                     <button type="button" class="boton-cantidad" id="platos-menos" aria-label="Quitar un plato">−</button>
+                     <span id="platos-cantidad" aria-live="polite">${estado.cantidadPlatos}</span>
+                     <button type="button" class="boton-cantidad" id="platos-mas" aria-label="Agregar un plato">+</button>
+                   </div>
+                 </div>`}
             <div class="orden-panel-pie">
-              <span class="orden-panel-total">Total <strong id="orden-total">${formatearCordobas(0)}</strong></span>
+              <div class="orden-panel-resumen">
+                <span class="orden-panel-total">${esAdicion ? 'Subtotal adición' : 'Total'} <strong id="orden-total">${formatearCordobas(0)}</strong></span>
+                <small id="orden-empaque" class="orden-panel-empaque" hidden>${esAdicion ? 'Empaque ya incluido' : `Empaque +${formatearCordobas(CARGO_EMPAQUE_POR_PLATO_CENTAVOS)}`}</small>
+              </div>
               <button type="button" class="boton-primario" id="confirmar-pedido" disabled>
-                Confirmar pedido
+                ${esAdicion ? 'Confirmar adición' : 'Confirmar pedido'}
               </button>
             </div>
           </aside>
@@ -278,6 +407,21 @@ export async function renderNuevo(
       });
     });
 
+    contenedor.querySelectorAll<HTMLButtonElement>('[data-tipo-pedido]').forEach((boton) => {
+      boton.addEventListener('click', () => {
+        const tipo = boton.dataset.tipoPedido === 'PARA_LLEVAR' ? 'PARA_LLEVAR' : 'PARA_AQUI';
+        cambiarTipoPedido(tipo);
+      });
+    });
+
+    elemento('#platos-menos')?.addEventListener('click', () => {
+      cambiarCantidadPlatos(-1);
+    });
+
+    elemento('#platos-mas')?.addEventListener('click', () => {
+      cambiarCantidadPlatos(1);
+    });
+
     elemento('#confirmar-pedido')?.addEventListener('click', () => {
       void confirmar();
     });
@@ -287,6 +431,47 @@ export async function renderNuevo(
     });
 
     renderProductos();
+    actualizarTodo();
+  }
+
+  function actualizarTipoPedidoUI(): void {
+    contenedor.querySelectorAll<HTMLButtonElement>('[data-tipo-pedido]').forEach((boton) => {
+      boton.classList.toggle('chip-activo', boton.dataset.tipoPedido === estado.tipo);
+    });
+
+    const etiqueta = elemento<HTMLElement>('#etiqueta-tipo-pedido');
+    if (etiqueta) {
+      etiqueta.textContent = etiquetaTipo(estado.tipo);
+    }
+
+    document.title = `Pedido ${etiquetaTipo(estado.tipo)} — Comedor`;
+  }
+
+  function cambiarTipoPedido(tipo: TipoPedido): void {
+    if (estado.tipo === tipo) {
+      return;
+    }
+
+    estado.tipo = tipo;
+    try {
+      window.history.replaceState(null, '', `#/nuevo?tipo=${tipo}`);
+    } catch {
+      // En entornos sin historial la pantalla sigue funcionando en memoria.
+    }
+
+    actualizarTipoPedidoUI();
+    guardarSiAplica();
+    actualizarTodo();
+  }
+
+  function cambiarCantidadPlatos(delta: number): void {
+    const nueva = normalizarCantidadPlatos(estado.cantidadPlatos + delta);
+    if (nueva === estado.cantidadPlatos) {
+      return;
+    }
+
+    estado.cantidadPlatos = nueva;
+    guardarSiAplica();
     actualizarTodo();
   }
 
@@ -498,7 +683,9 @@ export async function renderNuevo(
     }
 
     if (estado.lineas.length === 0) {
-      lineasContenedor.innerHTML = '<p class="orden-vacia">La orden está vacía. Toque + en un producto.</p>';
+      lineasContenedor.innerHTML = esAdicion
+        ? '<p class="orden-vacia">La adición está vacía. Toque + en un producto.</p>'
+        : '<p class="orden-vacia">La orden está vacía. Toque + en un producto.</p>';
     } else {
       lineasContenedor.innerHTML = estado.lineas.map((linea, indice) => `
         <div class="orden-item">
@@ -532,20 +719,72 @@ export async function renderNuevo(
       });
     }
 
-    if (total) {
-      total.textContent = formatearCordobas(calcularTotalCentavos(estado.lineas));
+    const cantidadPlatosUI = elemento<HTMLElement>('#platos-cantidad');
+    if (cantidadPlatosUI) {
+      cantidadPlatosUI.textContent = String(estado.cantidadPlatos);
+    }
+
+    const menosPlatos = elemento<HTMLButtonElement>('#platos-menos');
+    if (menosPlatos) {
+      menosPlatos.disabled = estado.cantidadPlatos <= 1;
+    }
+
+    const masPlatos = elemento<HTMLButtonElement>('#platos-mas');
+    if (masPlatos) {
+      masPlatos.disabled = estado.cantidadPlatos >= MAX_CANTIDAD_PLATOS;
+    }
+
+    const avisoEmpaque = elemento<HTMLElement>('#orden-empaque');
+    if (esAdicion) {
+      if (avisoEmpaque) {
+        avisoEmpaque.hidden = estado.tipo !== 'PARA_LLEVAR';
+        avisoEmpaque.textContent = 'Empaque ya incluido';
+      }
+
+      if (total) {
+        total.textContent = formatearCordobas(calcularTotalCentavos(estado.lineas));
+      }
+    } else {
+      const empaquePorPlato = estado.tipo === 'PARA_LLEVAR' && estado.lineas.length > 0
+        ? CARGO_EMPAQUE_POR_PLATO_CENTAVOS
+        : 0;
+      if (avisoEmpaque) {
+        avisoEmpaque.hidden = empaquePorPlato === 0;
+        if (empaquePorPlato > 0) {
+          avisoEmpaque.textContent = estado.cantidadPlatos > 1
+            ? `Empaque (${estado.cantidadPlatos} × ${formatearCordobas(empaquePorPlato)})`
+            : `Empaque +${formatearCordobas(empaquePorPlato)}`;
+        }
+      }
+
+      if (total) {
+        const subtotalArticulos = calcularTotalCentavos(estado.lineas);
+        total.textContent = formatearCordobas(
+          (subtotalArticulos + empaquePorPlato) * estado.cantidadPlatos,
+        );
+      }
     }
 
     if (boton) {
       boton.disabled = estado.enviando || estado.lineas.length === 0;
-      boton.textContent = estado.enviando ? 'Enviando…' : 'Confirmar pedido';
+      boton.textContent = estado.enviando
+        ? 'Enviando…'
+        : esAdicion
+          ? 'Confirmar adición'
+          : 'Confirmar pedido';
     }
   }
 
   function descartarBorrador(): void {
-    borrarBorrador();
+    if (esAdicion) {
+      borrarBorradorAdicion();
+    } else {
+      borrarBorrador();
+    }
+
     estado.nombreCliente = '';
     estado.lineas = [];
+    estado.cantidadPlatos = 1;
     estado.claveIdempotencia = '';
     estado.borradorRecuperado = false;
 
@@ -561,6 +800,11 @@ export async function renderNuevo(
 
   async function confirmar(): Promise<void> {
     if (estado.enviando) {
+      return;
+    }
+
+    if (esAdicion) {
+      await confirmarAdicion();
       return;
     }
 
@@ -624,6 +868,161 @@ export async function renderNuevo(
 
       actualizarOrden();
     }
+  }
+
+  async function confirmarAdicion(): Promise<void> {
+    if (!comandaAdicionId) {
+      return;
+    }
+
+    if (estado.lineas.length === 0) {
+      toast('Agregue al menos un producto a la adición.', 'error');
+      return;
+    }
+
+    const conClave = asegurarClaveAdicion({
+      comandaId: comandaAdicionId,
+      lineas: estado.lineas,
+      claveIdempotencia: estado.claveIdempotencia,
+      actualizadoEn: new Date().toISOString(),
+    });
+    estado.claveIdempotencia = conClave.claveIdempotencia;
+    guardarBorradorAdicion(conClave);
+
+    estado.enviando = true;
+    actualizarOrden();
+
+    try {
+      const resultado = await api.crearAdicion(
+        comandaAdicionId,
+        estado.lineas,
+        estado.claveIdempotencia,
+      );
+      if (limpiado) {
+        return;
+      }
+
+      borrarBorradorAdicion();
+      estado.resultadoAdicion = resultado;
+      estado.estadoImpresionAdicion = resultado.comanda.estadoImpresion;
+      estado.enviando = false;
+      estado.borradorRecuperado = false;
+      renderResultadoAdicion();
+      iniciarPollAdicion(resultado.comandaId, resultado.trabajoImpresionId);
+
+      if (resultado.reutilizada) {
+        toast('La adición ya estaba registrada; se recuperó sin duplicar.');
+      }
+    } catch (excepcion) {
+      if (limpiado) {
+        return;
+      }
+
+      estado.enviando = false;
+      if (excepcion instanceof ErrorApi) {
+        toast(
+          excepcion.detalle ? `${excepcion.message} ${excepcion.detalle}` : excepcion.message,
+          'error',
+        );
+      } else {
+        toast(
+          'No se pudo confirmar la adición. Intente de nuevo; se usará la misma clave para evitar duplicados.',
+          'error',
+        );
+      }
+
+      actualizarOrden();
+    }
+  }
+
+  function iniciarPollAdicion(comandaId: string, trabajoId: string): void {
+    detenerPoll();
+    estado.inicioPoll = Date.now();
+
+    const consultar = async (): Promise<void> => {
+      if (limpiado || !estado.resultadoAdicion) {
+        detenerPoll();
+        return;
+      }
+
+      try {
+        const detalle = await api.comanda(comandaId);
+        if (limpiado || !estado.resultadoAdicion) {
+          return;
+        }
+
+        const trabajo = detalle.trabajos.find((item) => item.id === trabajoId);
+        estado.resultadoAdicion = {
+          ...estado.resultadoAdicion,
+          comanda: detalle.resumen,
+        };
+        estado.estadoImpresionAdicion = trabajo?.estado ?? detalle.resumen.estadoImpresion;
+        renderResultadoAdicion();
+
+        if (
+          estadoImpresionFinal(estado.estadoImpresionAdicion)
+          || Date.now() - estado.inicioPoll > 60000
+        ) {
+          detenerPoll();
+        }
+      } catch {
+        if (Date.now() - estado.inicioPoll > 60000) {
+          detenerPoll();
+        }
+      }
+    };
+
+    temporizadorPoll = window.setInterval(() => {
+      void consultar();
+    }, 2000);
+    void consultar();
+  }
+
+  function renderResultadoAdicion(): void {
+    const resultado = estado.resultadoAdicion;
+    if (!resultado) {
+      renderFormulario();
+      return;
+    }
+
+    const estadoImpresion = estado.estadoImpresionAdicion ?? resultado.comanda.estadoImpresion;
+    const final = estadoImpresionFinal(estadoImpresion);
+    contenedor.innerHTML = `
+      <section class="pagina-resultado">
+        <p class="etiqueta-superior">Adición #${resultado.numeroRonda}</p>
+        <h1>Comanda ${String(resultado.comanda.numeroDiario).padStart(3, '0')}</h1>
+        <p class="texto-suave">${escapeHtml(resultado.comanda.nombreCliente)} · Nuevo total ${formatearCordobas(resultado.comanda.totalCentavos)}</p>
+        <p class="texto-suave pequeno">Subtotal adición: ${formatearCordobas(resultado.subtotalCentavos)}</p>
+
+        ${resultado.reutilizada
+          ? `<div class="aviso">Esta adición ya estaba registrada; se recuperó sin duplicar.</div>`
+          : ''}
+
+        <div class="tarjeta-impresion">
+          <div class="fila-estado">
+            <span>Estado de impresión de la adición</span>
+            ${badgeImpresion(estadoImpresion)}
+          </div>
+          <p>${escapeHtml(descripcionImpresion(estadoImpresion))}</p>
+          ${final ? '' : '<p class="texto-suave pequeno">Actualizando el estado automáticamente…</p>'}
+        </div>
+
+        <div class="acciones-resultado">
+          <button type="button" class="boton-primario" id="volver-comanda">Volver a la comanda</button>
+          <button type="button" class="boton-secundario" id="ir-inicio">Ir al inicio</button>
+        </div>
+      </section>
+    `;
+
+    contenedor.querySelector('#volver-comanda')?.addEventListener('click', () => {
+      detenerPoll();
+      navegar(`#/ordenes/${encodeURIComponent(resultado.comandaId)}`);
+    });
+
+    contenedor.querySelector('#ir-inicio')?.addEventListener('click', () => {
+      detenerPoll();
+      navegar('#/');
+    });
   }
 
   function iniciarPoll(id: string): void {
@@ -693,16 +1092,44 @@ export async function renderNuevo(
         </div>
 
         <div class="acciones-resultado">
+          <button type="button" class="boton-secundario" id="ver-ticket">Ver ticket</button>
+          <button type="button" class="boton-secundario" id="repetir-pedido">Repetir para otro cliente</button>
           <button type="button" class="boton-primario" id="nuevo-pedido">Nuevo pedido</button>
           <button type="button" class="boton-secundario" id="ver-ordenes">Ver órdenes</button>
         </div>
       </section>
     `;
 
+    contenedor.querySelector('#ver-ticket')?.addEventListener('click', () => {
+      void verTicketComanda(resultado.id);
+    });
+
+    contenedor.querySelector('#repetir-pedido')?.addEventListener('click', () => {
+      detenerPoll();
+      const copia = crearBorradorCopiado(resultado.tipoPedido, estado.lineas, estado.cantidadPlatos);
+      estado.tipo = copia.tipo;
+      estado.nombreCliente = copia.nombreCliente;
+      estado.lineas = copia.lineas;
+      estado.cantidadPlatos = copia.cantidadPlatos;
+      estado.claveIdempotencia = copia.claveIdempotencia;
+      estado.resultado = null;
+      estado.enviando = false;
+      estado.borradorRecuperado = false;
+      guardarBorrador(copia);
+      try {
+        window.history.replaceState(null, '', `#/nuevo?tipo=${copia.tipo}`);
+      } catch {
+        // En entornos sin historial la pantalla sigue funcionando en memoria.
+      }
+      renderFormulario();
+      window.scrollTo({ top: 0 });
+    });
+
     contenedor.querySelector('#nuevo-pedido')?.addEventListener('click', () => {
       detenerPoll();
       estado.nombreCliente = '';
       estado.lineas = [];
+      estado.cantidadPlatos = 1;
       estado.claveIdempotencia = '';
       estado.resultado = null;
       estado.enviando = false;
@@ -714,6 +1141,26 @@ export async function renderNuevo(
     contenedor.querySelector('#ver-ordenes')?.addEventListener('click', () => {
       navegar(`#/ordenes/${resultado.id}`);
     });
+  }
+
+  async function verTicketComanda(comandaId: string): Promise<void> {
+    try {
+      const vista = await api.vistaPreviaComanda(comandaId);
+      if (limpiado) {
+        return;
+      }
+
+      mostrarVistaPreviaTicket(vista.titulo, vista.texto);
+    } catch (excepcion) {
+      if (limpiado) {
+        return;
+      }
+
+      toast(
+        excepcion instanceof ErrorApi ? excepcion.message : 'No se pudo mostrar el ticket.',
+        'error',
+      );
+    }
   }
 
   return limpiar;

@@ -98,7 +98,7 @@ O todo junto:
 powershell -ExecutionPolicy Bypass -File scripts\verificar-todo.ps1
 ```
 
-Pruebas actuales: **77 pruebas .NET** (49 de impresión + 28 de API) y **23 pruebas PWA**.
+Pruebas actuales: **92 pruebas .NET** (53 de impresión + 39 de API) y **38 pruebas PWA**.
 
 ### Ejecutar en desarrollo
 

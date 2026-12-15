@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ComandaDetalle, ComandaResumen } from '../models';
-import { leerBorrador } from '../idempotencia';
+import type { AdicionRespuesta, ComandaDetalle, ComandaResumen } from '../models';
+import { leerBorrador, leerBorradorAdicion } from '../idempotencia';
 import { renderNuevo } from './nuevo';
 
 function respuesta(estado: number, cuerpo: unknown): Response {
@@ -32,6 +32,11 @@ describe('pantalla unificada de nuevo pedido', () => {
     vi.unstubAllGlobals();
     document.body.innerHTML = '';
     document.body.classList.remove('modal-abierto');
+    try {
+      window.history.replaceState(null, '', '/');
+    } catch {
+      // El entorno de prueba puede no permitir cambiar la URL.
+    }
   });
 
   it('muestra lista de productos y permite editar y confirmar sin salir de la pantalla', async () => {
@@ -54,6 +59,8 @@ describe('pantalla unificada de nuevo pedido', () => {
       tipoPedido: 'PARA_AQUI',
       nombreCliente: 'Ana',
       totalCentavos: 1500,
+      cargoEmpaqueCentavos: 0,
+      cantidadPlatos: 1,
       estadoPago: 'SIN_PAGAR',
       estadoImpresion: 'PENDIENTE',
       fechaCreacion: '2026-12-07T18:00:00Z',
@@ -64,6 +71,7 @@ describe('pantalla unificada de nuevo pedido', () => {
       resumen: { ...resumen, estadoImpresion: 'VERIFICADO' },
       lineas: [],
       trabajos: [],
+      cantidadPlatos: 1,
     };
 
     let solicitudCreacion: RequestInit | undefined;
@@ -90,6 +98,14 @@ describe('pantalla unificada de nuevo pedido', () => {
 
       if (url === `/api/comandas/${resumen.id}`) {
         return respuesta(200, detalle);
+      }
+
+      if (url === `/api/impresion/comanda/${resumen.id}/vista-previa`) {
+        return respuesta(200, {
+          comandaId: resumen.id,
+          titulo: 'Comanda 001 · Ana',
+          texto: 'COMANDA 001\n1 x Café',
+        });
       }
 
       throw new Error(`URL inesperada en la prueba: ${url}`);
@@ -124,13 +140,15 @@ describe('pantalla unificada de nuevo pedido', () => {
       expect(itemOrden?.textContent).toContain('Café');
       expect(itemOrden?.textContent).not.toContain('C$');
       expect(contenedor.textContent).toContain('C$ 15.00');
+      expect(contenedor.querySelector<HTMLElement>('#orden-empaque')?.hidden).toBe(true);
 
       contenedor.querySelector<HTMLButtonElement>('#confirmar-pedido')!.click();
       await esperar(() => contenedor.querySelector('.pagina-resultado') !== null);
 
       expect(solicitudCreacion).toBeDefined();
       const cabeceras = new Headers(solicitudCreacion!.headers);
-      expect(cabeceras.get('Idempotency-Key')).toBeTruthy();
+      const claveOriginal = cabeceras.get('Idempotency-Key');
+      expect(claveOriginal).toBeTruthy();
       const cuerpo = JSON.parse(String(solicitudCreacion!.body));
       expect(cuerpo.nombreCliente).toBe('Ana');
       expect(cuerpo.observacionesGenerales).toBe('');
@@ -139,6 +157,27 @@ describe('pantalla unificada de nuevo pedido', () => {
 
       expect(contenedor.textContent).toContain('Comanda 001');
       expect(leerBorrador()).toBeNull();
+
+      contenedor.querySelector<HTMLButtonElement>('#ver-ticket')!.click();
+      await esperar(() => document.querySelector('.ticket-preview') !== null);
+      expect(document.querySelector('.ticket-preview')?.textContent).toContain('COMANDA 001');
+      document.querySelector<HTMLButtonElement>('.modal-ticket .modal-cancelar')!.click();
+      await esperar(() => document.querySelector('.ticket-preview') === null);
+
+      contenedor.querySelector<HTMLButtonElement>('#repetir-pedido')!.click();
+      await esperar(() => contenedor.querySelector('.producto-fila') !== null);
+      expect(contenedor.querySelector<HTMLInputElement>('#nombre-cliente')?.value).toBe('');
+      expect(contenedor.querySelectorAll('.orden-item')).toHaveLength(1);
+      const copia = leerBorrador();
+      expect(copia?.nombreCliente).toBe('');
+      expect(copia?.lineas).toHaveLength(1);
+      expect(copia?.lineas[0]).toMatchObject({
+        productoId: 7,
+        cantidad: 1,
+        observaciones: '',
+      });
+      expect(copia?.claveIdempotencia).toBeTruthy();
+      expect(copia?.claveIdempotencia).not.toBe(claveOriginal);
     } finally {
       limpiar();
     }
@@ -236,6 +275,407 @@ describe('pantalla unificada de nuevo pedido', () => {
         .map((nodo) => nodo.textContent);
       expect(nombres).toEqual(['Huevos fritos', 'Café', 'Huevos fritos']);
       expect(contenedor.textContent).toContain('Entero yema suave');
+    } finally {
+      limpiar();
+    }
+  });
+
+  it('suma C$ 5.00 de empaque solo cuando hay líneas en un pedido para llevar', async () => {
+    const categoria = { id: 1, nombre: 'Bebidas', orden: 1, activa: true };
+    const producto = {
+      id: 7,
+      categoriaId: 1,
+      categoriaNombre: 'Bebidas',
+      nombre: 'Café',
+      unidad: 'taza',
+      precioCentavos: 1500,
+      activo: true,
+      orden: 1,
+      opcionesPreparacion: [],
+    };
+
+    const fetchMock = vi.fn(async (entrada: RequestInfo | URL) => {
+      const url = String(entrada);
+
+      if (url === '/api/categorias') {
+        return respuesta(200, [categoria]);
+      }
+
+      if (url === '/api/productos') {
+        return respuesta(200, [producto]);
+      }
+
+      if (url === '/api/plantillas') {
+        return respuesta(200, []);
+      }
+
+      throw new Error(`URL inesperada en la prueba: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const contenedor = document.createElement('div');
+    document.body.append(contenedor);
+    const limpiar = await renderNuevo(contenedor, { nombre: 'nuevo', tipo: 'PARA_LLEVAR' });
+
+    try {
+      await esperar(() => contenedor.querySelector('.producto-fila') !== null);
+      const total = contenedor.querySelector<HTMLElement>('#orden-total')!;
+      const empaque = contenedor.querySelector<HTMLElement>('#orden-empaque')!;
+
+      expect(total.textContent).toBe('C$ 0.00');
+      expect(empaque.hidden).toBe(true);
+
+      contenedor.querySelector<HTMLButtonElement>('.producto-fila')!.click();
+      await esperar(() => contenedor.querySelectorAll('.orden-item').length === 1);
+
+      expect(total.textContent).toBe('C$ 20.00');
+      expect(empaque.hidden).toBe(false);
+      expect(empaque.textContent).toBe('Empaque +C$ 5.00');
+
+      contenedor.querySelector<HTMLButtonElement>('[data-orden-accion="menos"]')!.click();
+      await esperar(() => contenedor.querySelectorAll('.orden-item').length === 0);
+
+      expect(total.textContent).toBe('C$ 0.00');
+      expect(empaque.hidden).toBe(true);
+    } finally {
+      limpiar();
+    }
+  });
+
+  it('permite cambiar el tipo de pedido desde Nuevo pedido y recalcula el total', async () => {
+    const categoria = { id: 1, nombre: 'Bebidas', orden: 1, activa: true };
+    const producto = {
+      id: 7,
+      categoriaId: 1,
+      categoriaNombre: 'Bebidas',
+      nombre: 'Café',
+      unidad: 'taza',
+      precioCentavos: 1500,
+      activo: true,
+      orden: 1,
+      opcionesPreparacion: [],
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (entrada: RequestInfo | URL) => {
+        const url = String(entrada);
+        if (url === '/api/categorias') {
+          return respuesta(200, [categoria]);
+        }
+        if (url === '/api/productos') {
+          return respuesta(200, [producto]);
+        }
+        if (url === '/api/plantillas') {
+          return respuesta(200, []);
+        }
+        throw new Error(`URL inesperada en la prueba: ${url}`);
+      }),
+    );
+
+    const contenedor = document.createElement('div');
+    document.body.append(contenedor);
+    const limpiar = await renderNuevo(contenedor, { nombre: 'nuevo', tipo: 'PARA_AQUI' });
+
+    try {
+      await esperar(() => contenedor.querySelector('.producto-fila') !== null);
+      contenedor.querySelector<HTMLButtonElement>('.producto-fila')!.click();
+      await esperar(() => contenedor.querySelectorAll('.orden-item').length === 1);
+
+      const total = contenedor.querySelector<HTMLElement>('#orden-total')!;
+      const empaque = contenedor.querySelector<HTMLElement>('#orden-empaque')!;
+      expect(total.textContent).toBe('C$ 15.00');
+      expect(empaque.hidden).toBe(true);
+
+      contenedor.querySelector<HTMLButtonElement>('[data-tipo-pedido="PARA_LLEVAR"]')!.click();
+      expect(total.textContent).toBe('C$ 20.00');
+      expect(empaque.hidden).toBe(false);
+      expect(empaque.textContent).toBe('Empaque +C$ 5.00');
+      expect(contenedor.querySelector('#etiqueta-tipo-pedido')?.textContent).toBe('PARA LLEVAR');
+      expect(contenedor.querySelector('[data-tipo-pedido="PARA_LLEVAR"]')?.classList.contains('chip-activo')).toBe(true);
+      expect(leerBorrador()?.tipo).toBe('PARA_LLEVAR');
+
+      contenedor.querySelector<HTMLButtonElement>('[data-tipo-pedido="PARA_AQUI"]')!.click();
+      expect(total.textContent).toBe('C$ 15.00');
+      expect(empaque.hidden).toBe(true);
+      expect(leerBorrador()?.tipo).toBe('PARA_AQUI');
+    } finally {
+      limpiar();
+    }
+  });
+
+  it('controla cantidad de platos, total, empaque, envío y repetición para otro cliente', async () => {
+    const categoria = { id: 1, nombre: 'Bebidas', orden: 1, activa: true };
+    const producto = {
+      id: 7,
+      categoriaId: 1,
+      categoriaNombre: 'Bebidas',
+      nombre: 'Café',
+      unidad: 'taza',
+      precioCentavos: 1500,
+      activo: true,
+      orden: 1,
+      opcionesPreparacion: [],
+    };
+    const resumen: ComandaResumen = {
+      id: '22222222-2222-4222-8222-222222222222',
+      fechaOperativa: '2026-12-08',
+      numeroDiario: 2,
+      tipoPedido: 'PARA_LLEVAR',
+      nombreCliente: 'Luis',
+      totalCentavos: 6000,
+      cargoEmpaqueCentavos: 1500,
+      cantidadPlatos: 3,
+      estadoPago: 'SIN_PAGAR',
+      estadoImpresion: 'VERIFICADO',
+      fechaCreacion: '2026-12-08T18:00:00Z',
+      fechaPago: null,
+      reutilizada: false,
+    };
+    const detalle: ComandaDetalle = {
+      resumen,
+      lineas: [],
+      trabajos: [],
+      cantidadPlatos: 3,
+    };
+
+    let solicitudCreacion: RequestInit | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(entrada);
+        if (url === '/api/categorias') {
+          return respuesta(200, [categoria]);
+        }
+        if (url === '/api/productos') {
+          return respuesta(200, [producto]);
+        }
+        if (url === '/api/plantillas') {
+          return respuesta(200, []);
+        }
+        if (url === '/api/comandas' && init?.method === 'POST') {
+          solicitudCreacion = init;
+          return respuesta(201, resumen);
+        }
+        if (url === `/api/comandas/${resumen.id}`) {
+          return respuesta(200, detalle);
+        }
+        throw new Error(`URL inesperada en la prueba: ${url}`);
+      }),
+    );
+
+    const contenedor = document.createElement('div');
+    document.body.append(contenedor);
+    const limpiar = await renderNuevo(contenedor, { nombre: 'nuevo', tipo: 'PARA_LLEVAR' });
+
+    try {
+      await esperar(() => contenedor.querySelector('.producto-fila') !== null);
+      const total = contenedor.querySelector<HTMLElement>('#orden-total')!;
+      const empaque = contenedor.querySelector<HTMLElement>('#orden-empaque')!;
+      const platos = contenedor.querySelector<HTMLElement>('#platos-cantidad')!;
+      const menos = contenedor.querySelector<HTMLButtonElement>('#platos-menos')!;
+      const mas = contenedor.querySelector<HTMLButtonElement>('#platos-mas')!;
+
+      expect(platos.textContent).toBe('1');
+      expect(menos.disabled).toBe(true);
+
+      contenedor.querySelector<HTMLButtonElement>('.producto-fila')!.click();
+      await esperar(() => contenedor.querySelectorAll('.orden-item').length === 1);
+      expect(total.textContent).toBe('C$ 20.00');
+
+      mas.click();
+      mas.click();
+      expect(platos.textContent).toBe('3');
+      expect(total.textContent).toBe('C$ 60.00');
+      expect(empaque.hidden).toBe(false);
+      expect(empaque.textContent).toBe('Empaque (3 × C$ 5.00)');
+      expect(leerBorrador()?.cantidadPlatos).toBe(3);
+
+      const nombre = contenedor.querySelector<HTMLInputElement>('#nombre-cliente')!;
+      nombre.value = 'Luis';
+      nombre.dispatchEvent(new Event('input', { bubbles: true }));
+
+      contenedor.querySelector<HTMLButtonElement>('#confirmar-pedido')!.click();
+      await esperar(() => contenedor.querySelector('.pagina-resultado') !== null);
+
+      expect(solicitudCreacion).toBeDefined();
+      const cabeceras = new Headers(solicitudCreacion!.headers);
+      const claveOriginal = cabeceras.get('Idempotency-Key');
+      const cuerpo = JSON.parse(String(solicitudCreacion!.body));
+      expect(cuerpo.cantidadPlatos).toBe(3);
+      expect(cuerpo.lineas).toHaveLength(1);
+      expect(cuerpo.lineas[0]).toMatchObject({ productoId: 7, cantidad: 1 });
+
+      contenedor.querySelector<HTMLButtonElement>('#repetir-pedido')!.click();
+      await esperar(() => contenedor.querySelector('.producto-fila') !== null);
+      expect(contenedor.querySelector<HTMLInputElement>('#nombre-cliente')?.value).toBe('');
+      expect(contenedor.querySelector<HTMLElement>('#platos-cantidad')?.textContent).toBe('3');
+      expect(contenedor.querySelectorAll('.orden-item')).toHaveLength(1);
+      expect(contenedor.querySelector<HTMLElement>('#orden-total')?.textContent).toBe('C$ 60.00');
+      expect(contenedor.querySelector<HTMLElement>('#orden-empaque')?.textContent).toBe('Empaque (3 × C$ 5.00)');
+      const copia = leerBorrador();
+      expect(copia?.cantidadPlatos).toBe(3);
+      expect(copia?.nombreCliente).toBe('');
+      expect(copia?.claveIdempotencia).toBeTruthy();
+      expect(copia?.claveIdempotencia).not.toBe(claveOriginal);
+    } finally {
+      limpiar();
+    }
+  });
+
+  it('agrega productos a una comanda sin pagar de un plato y muestra el estado de la adición', async () => {
+    const categoria = { id: 1, nombre: 'Bebidas', orden: 1, activa: true };
+    const producto = {
+      id: 7,
+      categoriaId: 1,
+      categoriaNombre: 'Bebidas',
+      nombre: 'Café',
+      unidad: 'taza',
+      precioCentavos: 1500,
+      activo: true,
+      orden: 1,
+      opcionesPreparacion: [],
+    };
+    const comandaId = '88888888-8888-4888-8888-888888888888';
+    const trabajoId = '99999999-9999-4999-8999-999999999999';
+    const resumen: ComandaResumen = {
+      id: comandaId,
+      fechaOperativa: '2026-12-08',
+      numeroDiario: 4,
+      tipoPedido: 'PARA_LLEVAR',
+      nombreCliente: 'Ana',
+      totalCentavos: 3000,
+      cargoEmpaqueCentavos: 500,
+      cantidadPlatos: 1,
+      estadoPago: 'SIN_PAGAR',
+      estadoImpresion: 'VERIFICADO',
+      fechaCreacion: '2026-12-08T18:00:00Z',
+      fechaPago: null,
+      reutilizada: false,
+    };
+    const resumenActualizado: ComandaResumen = {
+      ...resumen,
+      totalCentavos: 4500,
+      estadoImpresion: 'PENDIENTE',
+    };
+    const detalleInicial: ComandaDetalle = {
+      resumen,
+      lineas: [],
+      trabajos: [],
+      cantidadPlatos: 1,
+    };
+    const detalleActualizado: ComandaDetalle = {
+      resumen: resumenActualizado,
+      lineas: [
+        {
+          id: 2,
+          productoId: 7,
+          nombreProducto: 'Café',
+          cantidad: 1,
+          precioUnitarioCentavos: 1500,
+          subtotalCentavos: 1500,
+          observaciones: null,
+          numeroRonda: 2,
+        },
+      ],
+      trabajos: [
+        {
+          id: trabajoId,
+          numeroIntento: 2,
+          tipoImpresion: 'ADICION',
+          estado: 'PENDIENTE',
+          fechaCreacion: '2026-12-08T18:30:00Z',
+          fechaEnvio: null,
+          fechaResultado: null,
+          idTransporte: null,
+          mensajeError: null,
+          fechaReporte: null,
+          numeroRonda: 2,
+        },
+      ],
+      cantidadPlatos: 1,
+    };
+    const respuestaAdicion: AdicionRespuesta = {
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      comandaId,
+      numeroRonda: 2,
+      subtotalCentavos: 1500,
+      trabajoImpresionId: trabajoId,
+      comanda: resumenActualizado,
+      reutilizada: false,
+    };
+
+    let adicionCreada = false;
+    let solicitudAdicion: RequestInit | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(entrada);
+        if (url === '/api/categorias') {
+          return respuesta(200, [categoria]);
+        }
+        if (url === '/api/productos') {
+          return respuesta(200, [producto]);
+        }
+        if (url === '/api/plantillas') {
+          return respuesta(200, []);
+        }
+        if (url === `/api/comandas/${comandaId}/adiciones` && init?.method === 'POST') {
+          solicitudAdicion = init;
+          adicionCreada = true;
+          return respuesta(201, respuestaAdicion);
+        }
+        if (url === `/api/comandas/${comandaId}`) {
+          return respuesta(200, adicionCreada ? detalleActualizado : detalleInicial);
+        }
+
+        throw new Error(`URL inesperada en la prueba: ${url}`);
+      }),
+    );
+
+    const contenedor = document.createElement('div');
+    document.body.append(contenedor);
+    const limpiar = await renderNuevo(contenedor, {
+      nombre: 'nuevo',
+      tipo: 'PARA_AQUI',
+      agregarA: comandaId,
+    });
+
+    try {
+      await esperar(() => contenedor.querySelector('.producto-fila') !== null);
+      expect(contenedor.textContent).toContain('Comanda #004');
+      expect(contenedor.textContent).toContain('Ana');
+      expect(contenedor.querySelector('#nombre-cliente')).toBeNull();
+      expect(contenedor.querySelector('#platos-menos')).toBeNull();
+      expect(contenedor.querySelector('#platos-cantidad')).toBeNull();
+      expect(contenedor.querySelector<HTMLElement>('#orden-empaque')?.hidden).toBe(false);
+      expect(contenedor.querySelector('#orden-empaque')?.textContent).toBe('Empaque ya incluido');
+
+      contenedor.querySelector<HTMLButtonElement>('.producto-fila')!.click();
+      await esperar(() => contenedor.querySelectorAll('.orden-item').length === 1);
+      expect(contenedor.querySelector('#orden-total')?.textContent).toBe('C$ 15.00');
+      expect(contenedor.querySelector('#orden-empaque')?.textContent).toBe('Empaque ya incluido');
+
+      contenedor.querySelector<HTMLButtonElement>('#confirmar-pedido')!.click();
+      await esperar(() => contenedor.querySelector('.pagina-resultado') !== null);
+
+      expect(solicitudAdicion).toBeDefined();
+      const cabeceras = new Headers(solicitudAdicion!.headers);
+      expect(cabeceras.get('Idempotency-Key')).toBeTruthy();
+      const cuerpo = JSON.parse(String(solicitudAdicion!.body));
+      expect(cuerpo.lineas).toEqual([
+        { productoId: 7, cantidad: 1, observaciones: null },
+      ]);
+      expect(cuerpo.cantidadPlatos).toBeUndefined();
+      expect(contenedor.textContent).toContain('Adición #2');
+      expect(contenedor.textContent).toContain('Subtotal adición: C$ 15.00');
+      expect(contenedor.textContent).toContain('Nuevo total C$ 45.00');
+      expect(contenedor.querySelector('#volver-comanda')).not.toBeNull();
+      expect(contenedor.querySelector('#ir-inicio')).not.toBeNull();
+      expect(leerBorradorAdicion()).toBeNull();
+
+      contenedor.querySelector<HTMLButtonElement>('#volver-comanda')!.click();
+      expect(window.location.hash).toBe(`#/ordenes/${comandaId}`);
     } finally {
       limpiar();
     }

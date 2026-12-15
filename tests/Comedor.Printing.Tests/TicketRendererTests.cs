@@ -71,6 +71,120 @@ public sealed class TicketRendererTests
     }
 
     [Fact]
+    public void TicketCocina_IncluyeCargoEmpaqueAntesDelTotal()
+    {
+        var renderer = CrearRenderer();
+        var modelo = new TicketCocinaModelo
+        {
+            Numero = 8,
+            TipoPedido = TiposPedidoCocina.ParaLlevar,
+            NombreCliente = "Pedro",
+            TotalCentavos = 3000,
+            CargoEmpaqueCentavos = 500,
+            Lineas = [new LineaTicketCocina { Cantidad = 2, Producto = "Pan" }],
+        };
+
+        var texto = EscPosPreview.Decodificar(renderer.TicketCocina(modelo), "ibm858");
+
+        var indiceEmpaque = texto.IndexOf("Empaque para llevar: C$ 5.00", StringComparison.Ordinal);
+        var indiceTotal = texto.IndexOf("TOTAL C$ 30.00", StringComparison.Ordinal);
+        Assert.True(indiceEmpaque >= 0);
+        Assert.True(indiceTotal > indiceEmpaque);
+    }
+
+    [Fact]
+    public void TicketCocina_TresPlatosIguales_MuestraBannerCantidadPorPlatoYEmpaqueTotal()
+    {
+        var renderer = CrearRenderer();
+        var modelo = new TicketCocinaModelo
+        {
+            Numero = 9,
+            TipoPedido = TiposPedidoCocina.ParaLlevar,
+            NombreCliente = "Pedro",
+            TotalCentavos = 9000,
+            CantidadPlatos = 3,
+            CargoEmpaqueCentavos = 1500,
+            Lineas =
+            [
+                new LineaTicketCocina { Cantidad = 6, Producto = "Producto A", Observaciones = "Revuelto" },
+                new LineaTicketCocina { Cantidad = 3, Producto = "Producto B" },
+            ],
+        };
+
+        var texto = EscPosPreview.Decodificar(renderer.TicketCocina(modelo), "ibm858");
+
+        Assert.Contains("*** 3 PLATOS IGUALES ***", texto);
+        Assert.Contains("Cada plato:", texto);
+        Assert.Contains("2 x Producto A", texto);
+        Assert.Contains("- Revuelto", texto);
+        Assert.Contains("1 x Producto B", texto);
+        Assert.DoesNotContain("6 x Producto A", texto);
+        Assert.DoesNotContain("3 x Producto B", texto);
+        Assert.Contains("Empaque (3 x C$ 5.00): C$ 15.00", texto);
+        Assert.Contains("TOTAL C$ 90.00", texto);
+
+        var indiceBanner = texto.IndexOf("*** 3 PLATOS IGUALES ***", StringComparison.Ordinal);
+        var indiceCadaPlato = texto.IndexOf("Cada plato:", StringComparison.Ordinal);
+        var indiceProducto = texto.IndexOf("2 x Producto A", StringComparison.Ordinal);
+        var indiceEmpaque = texto.IndexOf("Empaque (3 x C$ 5.00): C$ 15.00", StringComparison.Ordinal);
+        var indiceTotal = texto.IndexOf("TOTAL C$ 90.00", StringComparison.Ordinal);
+        Assert.True(indiceBanner >= 0 && indiceCadaPlato > indiceBanner);
+        Assert.True(indiceProducto > indiceCadaPlato);
+        Assert.True(indiceEmpaque > indiceProducto);
+        Assert.True(indiceTotal > indiceEmpaque);
+    }
+
+    [Fact]
+    public void TicketCocina_Adicion_ImprimeSoloItemsDeLaRondaYResumen()
+    {
+        var renderer = CrearRenderer();
+        var modelo = new TicketCocinaModelo
+        {
+            Numero = 12,
+            FechaHoraLocal = new DateTime(2026, 12, 8, 19, 30, 0),
+            TipoPedido = TiposPedidoCocina.ParaLlevar,
+            NombreCliente = "Peña",
+            EsAdicion = true,
+            NumeroRonda = 2,
+            SubtotalAdicionCentavos = 2500,
+            TotalCentavos = 6500,
+            Lineas =
+            [
+                new LineaTicketCocina { Cantidad = 2, Producto = "Producto Nuevo", Observaciones = "sin sal" },
+            ],
+        };
+
+        var texto = EscPosPreview.Decodificar(renderer.TicketCocina(modelo), "ibm858");
+
+        Assert.Contains("*** AGREGADO A COMANDA 012 ***", texto);
+        Assert.Contains("ADICIÓN #2", texto);
+        Assert.Contains("08/12/2026 19:30", texto);
+        Assert.Contains("PARA LLEVAR", texto);
+        Assert.Contains("Cliente: Peña", texto);
+        Assert.Contains("2 x Producto Nuevo", texto);
+        Assert.Contains("- sin sal", texto);
+        Assert.DoesNotContain("Producto Original", texto);
+        Assert.Contains("Subtotal adición", texto);
+        Assert.Contains("C$ 25.00", texto);
+        Assert.Contains("Nuevo total comanda", texto);
+        Assert.Contains("C$ 65.00", texto);
+        Assert.Contains("ADICIÓN A COCINA", texto);
+        Assert.DoesNotContain("Empaque para llevar", texto);
+    }
+
+    [Fact]
+    public void TicketCocina_UnPlatoMantieneElFormatoAnterior()
+    {
+        var renderer = CrearRenderer();
+
+        var texto = EscPosPreview.Decodificar(renderer.TicketCocinaEjemplo(), "ibm858");
+
+        Assert.DoesNotContain("PLATOS IGUALES", texto);
+        Assert.DoesNotContain("Cada plato:", texto);
+        Assert.Contains("TOTAL C$ 120.00", texto);
+    }
+
+    [Fact]
     public void PruebaTexto_IncluyeAcentosYCodePageConfigurado()
     {
         var renderer = CrearRenderer();

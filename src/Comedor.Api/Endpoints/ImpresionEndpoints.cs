@@ -111,6 +111,34 @@ public static class ImpresionEndpoints
                 return Results.Accepted($"/api/impresion/comanda/{id}", respuesta);
             });
 
+        app.MapGet(
+            "/api/impresion/comanda/{id:guid}/vista-previa",
+            async (Guid id, TicketPreviewService servicio, CancellationToken ct) =>
+            {
+                var vista = await servicio.ObtenerComandaAsync(id, ct);
+                return vista is null
+                    ? ApiHttp.Problema(
+                        404,
+                        "Comanda no encontrada",
+                        "No existe una comanda con ese identificador.")
+                    : Results.Ok(vista);
+            });
+
+        app.MapGet(
+            "/api/impresion/reporte/{fecha}/vista-previa",
+            async (string fecha, TicketPreviewService servicio, CancellationToken ct) =>
+            {
+                try
+                {
+                    var vista = await servicio.ObtenerReporteAsync(fecha, ct);
+                    return Results.Ok(vista);
+                }
+                catch (FormatException ex)
+                {
+                    return ApiHttp.Problema(400, "Solicitud inválida", ex.Message);
+                }
+            });
+
         if (!habilitarPruebas)
         {
             return app;

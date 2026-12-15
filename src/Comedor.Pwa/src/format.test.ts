@@ -48,5 +48,6 @@ describe('formato', () => {
     expect(aviso).toContain('Puede que ya se haya impreso');
     expect(textoAdvertenciaReimpresion('VERIFICADO')).toContain('reimpresión identificada');
     expect(etiquetaTrabajoImpresion('REIMPRESION')).toBe('Reimpresión');
+    expect(etiquetaTrabajoImpresion('ADICION')).toBe('Adición');
   });
 });

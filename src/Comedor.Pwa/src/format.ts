@@ -122,6 +122,8 @@ export function etiquetaTrabajoImpresion(tipo: string): string {
       return 'Original';
     case 'REIMPRESION':
       return 'Reimpresión';
+    case 'ADICION':
+      return 'Adición';
     case 'REPORTE_DIARIO':
       return 'Reporte diario';
     default:

@@ -1,4 +1,5 @@
 import type {
+  AdicionRespuesta,
   Borrador,
   Categoria,
   ComandaDetalle,
@@ -8,6 +9,7 @@ import type {
   GuardarCategoria,
   GuardarPlantilla,
   GuardarProducto,
+  LineaCarrito,
   ListaComandas,
   LoginAdminRespuesta,
   Plantilla,
@@ -20,6 +22,7 @@ import type {
   RespuestaReporteImpresion,
   SaludGeneral,
   EntradaTrabajoImpresion,
+  TicketPreview,
 } from './models';
 
 export class ErrorApi extends Error {
@@ -97,6 +100,7 @@ function cuerpoCrearComanda(borrador: Borrador, clave: string): string {
     tipoPedido: borrador.tipo,
     nombreCliente: borrador.nombreCliente.trim(),
     observacionesGenerales: borrador.observacionesGenerales,
+    cantidadPlatos: borrador.cantidadPlatos,
     lineas: borrador.lineas.map((linea) => ({
       productoId: linea.productoId,
       cantidad: linea.cantidad,
@@ -135,6 +139,25 @@ export const api = {
     });
   },
 
+  crearAdicion(
+    comandaId: string,
+    lineas: readonly LineaCarrito[],
+    clave: string,
+  ): Promise<AdicionRespuesta> {
+    return solicitar(`/api/comandas/${encodeURIComponent(comandaId)}/adiciones`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': clave },
+      body: JSON.stringify({
+        claveIdempotencia: clave,
+        lineas: lineas.map((linea) => ({
+          productoId: linea.productoId,
+          cantidad: linea.cantidad,
+          observaciones: linea.observaciones.trim() || null,
+        })),
+      }),
+    });
+  },
+
   comandas(parametros: {
     fecha?: string;
     estadoPago?: string;
@@ -164,6 +187,14 @@ export const api = {
     return solicitar(`/api/impresion/comanda/${encodeURIComponent(id)}/reimprimir`, {
       method: 'POST',
     });
+  },
+
+  vistaPreviaComanda(id: string): Promise<TicketPreview> {
+    return solicitar(`/api/impresion/comanda/${encodeURIComponent(id)}/vista-previa`);
+  },
+
+  vistaPreviaReporte(fecha: string): Promise<TicketPreview> {
+    return solicitar(`/api/impresion/reporte/${encodeURIComponent(fecha)}/vista-previa`);
   },
 
   reporteVentas(fecha: string): Promise<ReporteDiario> {

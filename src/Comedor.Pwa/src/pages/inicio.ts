@@ -65,7 +65,7 @@ export async function renderInicio(contenedor: HTMLElement): Promise<() => void>
         <a class="boton-acceso boton-aqui" href="#/nuevo?tipo=PARA_AQUI">
           <span class="acceso-icono" aria-hidden="true">🍽️</span>
           <span>
-            <strong>PARA AQUÍ</strong>
+            <strong>Comer aquí</strong>
             <small>Registrar un pedido para consumir en el comedor</small>
           </span>
         </a>

@@ -2,7 +2,7 @@ import type { TipoPedido } from './models';
 
 export type Ruta =
   | { nombre: 'inicio' }
-  | { nombre: 'nuevo'; tipo: TipoPedido; continuarBorrador?: boolean }
+  | { nombre: 'nuevo'; tipo: TipoPedido; continuarBorrador?: boolean; agregarA?: string }
   | { nombre: 'ordenes'; id?: string }
   | { nombre: 'ventas' }
   | { nombre: 'admin' };
@@ -22,10 +22,12 @@ export function parsearRuta(hash: string = globalThis.location?.hash ?? ''): Rut
   }
 
   if (partes[0] === 'nuevo') {
+    const agregarA = consulta.get('agregarA')?.trim();
     return {
       nombre: 'nuevo',
       tipo: tipoDesde(consulta.get('tipo')),
       continuarBorrador: consulta.get('borrador') === '1',
+      ...(agregarA ? { agregarA } : {}),
     };
   }
 

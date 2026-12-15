@@ -17,6 +17,59 @@ namespace Comedor.Api.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.2");
 
+            modelBuilder.Entity("Comedor.Api.Entities.AdicionComanda", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ClaveIdempotencia")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ComandaId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FechaCreacion")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("HuellaSolicitud")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("NumeroRonda")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
+                    b.Property<long>("SubtotalCentavos")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("TrabajoImpresionId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClaveIdempotencia")
+                        .IsUnique();
+
+                    b.HasIndex("TrabajoImpresionId")
+                        .IsUnique();
+
+                    b.HasIndex("ComandaId", "NumeroRonda")
+                        .IsUnique();
+
+                    b.ToTable("AdicionesComanda", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AdicionesComanda_Ronda", "NumeroRonda > 0");
+
+                            t.HasCheckConstraint("CK_AdicionesComanda_Subtotal", "SubtotalCentavos >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Comedor.Api.Entities.Categoria", b =>
                 {
                     b.Property<int>("Id")
@@ -46,6 +99,16 @@ namespace Comedor.Api.Data.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("CantidadPlatos")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
+                    b.Property<long>("CargoEmpaqueCentavos")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0L);
 
                     b.Property<string>("ClaveIdempotencia")
                         .IsRequired()
@@ -156,6 +219,11 @@ namespace Comedor.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(120)
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("NumeroRonda")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
 
                     b.Property<string>("Observaciones")
                         .HasMaxLength(200)
@@ -322,6 +390,11 @@ namespace Comedor.Api.Data.Migrations
                     b.Property<int>("NumeroIntento")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("NumeroRonda")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
                     b.Property<string>("TipoImpresion")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -334,6 +407,25 @@ namespace Comedor.Api.Data.Migrations
                     b.HasIndex("Estado", "FechaCreacion");
 
                     b.ToTable("TrabajosImpresion", (string)null);
+                });
+
+            modelBuilder.Entity("Comedor.Api.Entities.AdicionComanda", b =>
+                {
+                    b.HasOne("Comedor.Api.Entities.Comanda", "Comanda")
+                        .WithMany("Adiciones")
+                        .HasForeignKey("ComandaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Comedor.Api.Entities.TrabajoImpresion", "TrabajoImpresion")
+                        .WithMany()
+                        .HasForeignKey("TrabajoImpresionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Comanda");
+
+                    b.Navigation("TrabajoImpresion");
                 });
 
             modelBuilder.Entity("Comedor.Api.Entities.DetalleComanda", b =>
@@ -402,6 +494,8 @@ namespace Comedor.Api.Data.Migrations
 
             modelBuilder.Entity("Comedor.Api.Entities.Comanda", b =>
                 {
+                    b.Navigation("Adiciones");
+
                     b.Navigation("Detalles");
 
                     b.Navigation("TrabajosImpresion");

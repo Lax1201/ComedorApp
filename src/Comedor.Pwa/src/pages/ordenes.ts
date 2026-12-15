@@ -1,4 +1,7 @@
 import { api, ErrorApi } from '../api';
+import { crearBorradorCopiado, lineasParaCopiar } from '../copia';
+import { guardarBorrador } from '../idempotencia';
+import { normalizarCantidadPlatos } from '../reglas';
 import {
   badgeImpresion,
   badgePago,
@@ -16,7 +19,11 @@ import {
   textoAdvertenciaReimpresion,
 } from '../format';
 import type { ComandaDetalle, EstadoPago, ListaComandas } from '../models';
-import type { Ruta } from '../router';
+import { navegar, type Ruta } from '../router';
+import {
+  cerrarVistaPreviaTicket,
+  mostrarVistaPreviaTicket,
+} from '../vistaPreviaTicket';
 
 interface FiltrosOrdenes {
   fecha: string;
@@ -369,23 +376,41 @@ async function renderDetalle(contenedor: HTMLElement, id: string): Promise<() =>
     }
 
     const resumen = comanda.resumen;
+    const cantidadPlatos = normalizarCantidadPlatos(
+      comanda.cantidadPlatos ?? resumen.cantidadPlatos ?? 1,
+    );
+    const puedeAgregar = resumen.estadoPago === 'SIN_PAGAR' && cantidadPlatos === 1;
     const enCurso = trabajoEnCurso(comanda);
     const lineas = comanda.lineas.map((linea) => `
       <div class="linea-orden">
         <div>
-          <strong>${linea.cantidad} × ${escapeHtml(linea.nombreProducto)}</strong>
+          <strong>${linea.cantidad} × ${escapeHtml(linea.nombreProducto)}${linea.numeroRonda > 1
+            ? ` <span class="etiqueta-ronda">Adición #${linea.numeroRonda}</span>`
+            : ''}</strong>
           ${linea.observaciones ? `<p class="texto-suave pequeno">${escapeHtml(linea.observaciones)}</p>` : ''}
         </div>
         <span>${formatearCordobas(linea.subtotalCentavos)}</span>
       </div>
     `).join('');
 
+    const empaque = resumen.cargoEmpaqueCentavos > 0
+      ? `<div class="linea-orden linea-orden-empaque">
+           <span>Empaque para llevar${cantidadPlatos > 1
+             ? ` (${cantidadPlatos} × ${formatearCordobas(resumen.cargoEmpaqueCentavos / cantidadPlatos)})`
+             : ''} — ${formatearCordobas(resumen.cargoEmpaqueCentavos)}</span>
+         </div>`
+      : '';
+
     const trabajos = comanda.trabajos.length === 0
       ? '<p class="texto-suave">Sin trabajos de impresión registrados.</p>'
-      : comanda.trabajos.map((trabajo) => `
+      : comanda.trabajos.map((trabajo) => {
+          const etiquetaTrabajo = trabajo.tipoImpresion === 'ADICION'
+            ? `${etiquetaTrabajoImpresion(trabajo.tipoImpresion)} #${trabajo.numeroRonda}`
+            : etiquetaTrabajoImpresion(trabajo.tipoImpresion);
+          return `
           <article class="trabajo">
             <div class="orden-cabecera">
-              <strong>${escapeHtml(etiquetaTrabajoImpresion(trabajo.tipoImpresion))} · intento ${trabajo.numeroIntento}</strong>
+              <strong>${escapeHtml(etiquetaTrabajo)} · intento ${trabajo.numeroIntento}</strong>
               ${badgeImpresion(trabajo.estado)}
             </div>
             <p class="texto-suave pequeno">
@@ -396,7 +421,8 @@ async function renderDetalle(contenedor: HTMLElement, id: string): Promise<() =>
             ${trabajo.idTransporte ? `<p class="texto-suave pequeno">Trabajo del spooler: ${escapeHtml(trabajo.idTransporte)}</p>` : ''}
             ${trabajo.mensajeError ? `<p class="texto-error">${escapeHtml(trabajo.mensajeError)}</p>` : ''}
           </article>
-        `).join('');
+        `;
+        }).join('');
 
     contenedor.innerHTML = `
       <section class="detalle-orden">
@@ -413,6 +439,12 @@ async function renderDetalle(contenedor: HTMLElement, id: string): Promise<() =>
             <span>Cliente</span>
             <strong>${escapeHtml(resumen.nombreCliente)}</strong>
           </div>
+          ${cantidadPlatos > 1
+            ? `<div class="fila-estado">
+                 <span>Cantidad de platos</span>
+                 <strong>${cantidadPlatos} platos iguales</strong>
+               </div>`
+            : ''}
           <div class="fila-estado">
             <span>Fecha operativa</span>
             <strong>${formatearFechaOperativa(resumen.fechaOperativa)}</strong>
@@ -430,15 +462,15 @@ async function renderDetalle(contenedor: HTMLElement, id: string): Promise<() =>
             ${badgeImpresion(resumen.estadoImpresion)}
           </div>
           <p class="texto-suave pequeno">${escapeHtml(descripcionImpresion(resumen.estadoImpresion))}</p>
-          <div class="fila-estado total-detalle">
-            <span>Total</span>
-            <strong>${formatearCordobas(resumen.totalCentavos)}</strong>
-          </div>
         </div>
 
         <section class="bloque">
           <h2>Productos</h2>
-          <div class="lineas-orden">${lineas}</div>
+          <div class="lineas-orden">${lineas}${empaque}</div>
+          <div class="fila-estado total-detalle">
+            <span>Total</span>
+            <strong>${formatearCordobas(resumen.totalCentavos)}</strong>
+          </div>
         </section>
 
         <section class="bloque">
@@ -450,6 +482,11 @@ async function renderDetalle(contenedor: HTMLElement, id: string): Promise<() =>
           ${resumen.estadoPago === 'SIN_PAGAR'
             ? '<button type="button" class="boton-primario" id="marcar-pagada">Marcar como PAGADA</button>'
             : '<p class="texto-suave pequeno">La comanda ya está pagada. Esta acción no se puede deshacer.</p>'}
+          ${puedeAgregar
+            ? '<button type="button" class="boton-secundario" id="agregar-productos">Agregar productos</button>'
+            : ''}
+          <button type="button" class="boton-secundario" id="ver-ticket">Ver ticket</button>
+          <button type="button" class="boton-secundario" id="copiar-pedido">Copiar a nuevo pedido</button>
           <button type="button" class="boton-secundario" id="reimprimir" ${enCurso ? 'disabled' : ''}>
             ${enCurso ? 'Impresión en curso…' : 'Reimprimir'}
           </button>
@@ -467,6 +504,18 @@ async function renderDetalle(contenedor: HTMLElement, id: string): Promise<() =>
       void marcarPagada();
     });
 
+    contenedor.querySelector('#agregar-productos')?.addEventListener('click', () => {
+      navegar(`#/nuevo?agregarA=${encodeURIComponent(resumen.id)}`);
+    });
+
+    contenedor.querySelector('#ver-ticket')?.addEventListener('click', () => {
+      void verTicketComanda();
+    });
+
+    contenedor.querySelector('#copiar-pedido')?.addEventListener('click', () => {
+      void copiarANuevoPedido();
+    });
+
     contenedor.querySelector('#reimprimir')?.addEventListener('click', () => {
       const confirmado = window.confirm(textoAdvertenciaReimpresion(resumen.estadoImpresion));
       if (!confirmado) {
@@ -475,6 +524,77 @@ async function renderDetalle(contenedor: HTMLElement, id: string): Promise<() =>
 
       void reimprimir();
     });
+  }
+
+  async function verTicketComanda(): Promise<void> {
+    if (!comanda) {
+      return;
+    }
+
+    try {
+      const vista = await api.vistaPreviaComanda(comanda.resumen.id);
+      if (limpiado) {
+        return;
+      }
+
+      mostrarVistaPreviaTicket(vista.titulo, vista.texto);
+    } catch (excepcion) {
+      if (limpiado) {
+        return;
+      }
+
+      toast(
+        excepcion instanceof ErrorApi ? excepcion.message : 'No se pudo mostrar el ticket.',
+        'error',
+      );
+    }
+  }
+
+  async function copiarANuevoPedido(): Promise<void> {
+    if (!comanda) {
+      return;
+    }
+
+    try {
+      const productosActivos = await api.productos();
+      if (limpiado) {
+        return;
+      }
+
+      const cantidadPlatos = normalizarCantidadPlatos(
+        comanda.cantidadPlatos ?? comanda.resumen.cantidadPlatos ?? 1,
+      );
+      const { lineas: lineasNuevas, omitidos } = lineasParaCopiar(
+        comanda.lineas,
+        productosActivos,
+        cantidadPlatos,
+      );
+
+      if (omitidos.length > 0) {
+        toast(
+          `Productos no disponibles y omitidos: ${omitidos.join(', ')}.`,
+          'error',
+        );
+      }
+
+      if (lineasNuevas.length === 0) {
+        toast('No hay productos activos para copiar en un nuevo pedido.', 'error');
+        return;
+      }
+
+      const borrador = crearBorradorCopiado(
+        comanda.resumen.tipoPedido,
+        lineasNuevas,
+        cantidadPlatos,
+      );
+      guardarBorrador(borrador);
+      navegar(`#/nuevo?tipo=${comanda.resumen.tipoPedido}`);
+    } catch (excepcion) {
+      toast(
+        excepcion instanceof ErrorApi ? excepcion.message : 'No se pudo copiar el pedido.',
+        'error',
+      );
+    }
   }
 
   async function marcarPagada(): Promise<void> {
@@ -506,5 +626,6 @@ async function renderDetalle(contenedor: HTMLElement, id: string): Promise<() =>
   return () => {
     limpiado = true;
     detenerPoll();
+    cerrarVistaPreviaTicket();
   };
 }

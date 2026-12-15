@@ -18,7 +18,17 @@ public sealed class TicketCocinaModelo
 
     public long TotalCentavos { get; set; }
 
+    public int CantidadPlatos { get; set; } = 1;
+
+    public long CargoEmpaqueCentavos { get; set; }
+
     public bool Reimpresion { get; set; }
+
+    public bool EsAdicion { get; set; }
+
+    public int NumeroRonda { get; set; } = 1;
+
+    public long SubtotalAdicionCentavos { get; set; }
 
     public IReadOnlyList<LineaTicketCocina> Lineas { get; set; } = [];
 }

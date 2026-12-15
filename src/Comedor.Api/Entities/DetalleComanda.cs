@@ -8,6 +8,8 @@ public sealed class DetalleComanda
 
     public Comanda? Comanda { get; set; }
 
+    public int NumeroRonda { get; set; } = 1;
+
     public int ProductoId { get; set; }
 
     public Producto? Producto { get; set; }

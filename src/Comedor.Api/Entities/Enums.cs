@@ -16,6 +16,7 @@ public enum TipoImpresion
 {
     ORIGINAL,
     REIMPRESION,
+    ADICION,
     REPORTE_DIARIO,
 }
 

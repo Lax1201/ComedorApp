@@ -171,21 +171,7 @@ public sealed class PrintJobProcessor
 
             var reporte = await _reportes.ObtenerAsync(trabajo.FechaReporte, ct);
             var fecha = RelojComedor.ParsearFecha(trabajo.FechaReporte);
-            var modeloReporte = new TicketReporteDiarioModelo
-            {
-                FechaTexto = fecha.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
-                CantidadOrdenes = reporte.CantidadOrdenes,
-                TotalCentavos = reporte.TotalCentavos,
-                Productos = reporte.Productos
-                    .Select(linea => new LineaReporteDiario
-                    {
-                        NombreProducto = linea.NombreProducto,
-                        Cantidad = linea.Cantidad,
-                        PrecioUnitarioCentavos = linea.PrecioUnitarioCentavos,
-                        SubtotalCentavos = linea.SubtotalCentavos,
-                    })
-                    .ToArray(),
-            };
+            var modeloReporte = TicketModeloBuilder.CrearReporte(reporte, fecha);
 
             return (_renderer.TicketReporteDiario(modeloReporte), $"Reporte {trabajo.FechaReporte}");
         }
@@ -196,27 +182,18 @@ public sealed class PrintJobProcessor
         }
 
         var comanda = trabajo.Comanda;
-        var modelo = new TicketCocinaModelo
+        if (trabajo.TipoImpresion == TipoImpresion.ADICION)
         {
-            Numero = comanda.NumeroDiario,
-            FechaHoraLocal = _reloj.ConvertirALocal(comanda.FechaCreacion),
-            TipoPedido = comanda.TipoPedido == TipoPedido.PARA_AQUI
-                ? TiposPedidoCocina.ParaAqui
-                : TiposPedidoCocina.ParaLlevar,
-            NombreCliente = comanda.NombreCliente,
-            ObservacionesGenerales = comanda.ObservacionesGenerales,
-            TotalCentavos = comanda.TotalCentavos,
-            Reimpresion = trabajo.TipoImpresion == TipoImpresion.REIMPRESION,
-            Lineas = comanda.Detalles
-                .OrderBy(d => d.Id)
-                .Select(d => new LineaTicketCocina
-                {
-                    Cantidad = d.Cantidad,
-                    Producto = d.NombreProducto,
-                    Observaciones = d.Observaciones,
-                })
-                .ToArray(),
-        };
+            var modeloAdicion = TicketModeloBuilder.CrearAdicion(comanda, trabajo, _reloj);
+            var nombreAdicion =
+                $"Adicion {trabajo.NumeroRonda} Comanda {comanda.NumeroDiario:000} {comanda.FechaOperativa}";
+            return (_renderer.TicketCocina(modeloAdicion), nombreAdicion);
+        }
+
+        var modelo = TicketModeloBuilder.CrearComanda(
+            comanda,
+            _reloj,
+            reimpresion: trabajo.TipoImpresion == TipoImpresion.REIMPRESION);
 
         var prefijo = trabajo.TipoImpresion == TipoImpresion.REIMPRESION ? "Reimpresión" : "Comanda";
         var nombre = $"{prefijo} {comanda.NumeroDiario:000} {comanda.FechaOperativa}";

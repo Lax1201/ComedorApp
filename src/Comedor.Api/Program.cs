@@ -152,6 +152,7 @@ builder.Services.AddSingleton<PrintTestService>();
 builder.Services.AddScoped<ComandaService>();
 builder.Services.AddScoped<ReporteService>();
 builder.Services.AddScoped<PrintJobProcessor>();
+builder.Services.AddScoped<TicketPreviewService>();
 builder.Services.AddScoped<PrintRecoveryService>();
 builder.Services.AddScoped<InicializadorBaseDatos>();
 builder.Services.AddHostedService<PrintQueueService>();

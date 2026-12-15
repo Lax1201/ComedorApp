@@ -1,12 +1,18 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   CLAVE_BORRADOR,
+  CLAVE_BORRADOR_ADICION,
   asegurarClave,
+  asegurarClaveAdicion,
   borrarBorrador,
+  borrarBorradorAdicion,
   crearBorrador,
+  crearBorradorAdicion,
   generarClave,
   guardarBorrador,
+  guardarBorradorAdicion,
   leerBorrador,
+  leerBorradorAdicion,
 } from './idempotencia';
 
 describe('idempotencia y borrador', () => {
@@ -27,6 +33,7 @@ describe('idempotencia y borrador', () => {
   it('genera la clave una sola vez y la reutiliza', () => {
     const inicial = crearBorrador('PARA_AQUI');
     expect(inicial.claveIdempotencia).toBe('');
+    expect(inicial.cantidadPlatos).toBe(1);
 
     const conClave = asegurarClave(inicial);
     expect(conClave.claveIdempotencia).not.toBe('');
@@ -40,6 +47,7 @@ describe('idempotencia y borrador', () => {
       ...asegurarClave(crearBorrador('PARA_LLEVAR')),
       nombreCliente: 'Peña',
       observacionesGenerales: 'servir rápido',
+      cantidadPlatos: 3,
       lineas: [
         {
           productoId: 1,
@@ -58,7 +66,52 @@ describe('idempotencia y borrador', () => {
     expect(recuperado?.tipo).toBe('PARA_LLEVAR');
     expect(recuperado?.nombreCliente).toBe('Peña');
     expect(recuperado?.lineas).toHaveLength(1);
+    expect(recuperado?.cantidadPlatos).toBe(3);
     expect(recuperado?.claveIdempotencia).toBe(borrador.claveIdempotencia);
+  });
+
+  it('recupera cantidadPlatos por defecto 1 en borradores anteriores', () => {
+    localStorage.setItem(
+      CLAVE_BORRADOR,
+      JSON.stringify({
+        tipo: 'PARA_AQUI',
+        nombreCliente: 'Cliente anterior',
+        lineas: [],
+        observacionesGenerales: '',
+        claveIdempotencia: '',
+        actualizadoEn: '',
+      }),
+    );
+
+    expect(leerBorrador()?.cantidadPlatos).toBe(1);
+  });
+
+  it('guarda y recupera el borrador de adición en su propia clave', () => {
+    const borrador = asegurarClaveAdicion({
+      ...crearBorradorAdicion('comanda-1'),
+      lineas: [
+        {
+          productoId: 5,
+          nombre: 'Pan',
+          precioCentavos: 500,
+          cantidad: 2,
+          observaciones: 'Revuelto',
+        },
+      ],
+    });
+
+    guardarBorradorAdicion(borrador);
+
+    expect(localStorage.getItem(CLAVE_BORRADOR)).toBeNull();
+    expect(localStorage.getItem(CLAVE_BORRADOR_ADICION)).not.toBeNull();
+    const recuperado = leerBorradorAdicion();
+    expect(recuperado?.comandaId).toBe('comanda-1');
+    expect(recuperado?.lineas).toHaveLength(1);
+    expect(recuperado?.lineas[0]?.observaciones).toBe('Revuelto');
+    expect(recuperado?.claveIdempotencia).toBe(borrador.claveIdempotencia);
+
+    borrarBorradorAdicion();
+    expect(leerBorradorAdicion()).toBeNull();
   });
 
   it('devuelve null ante un borrador corrupto y permite borrarlo', () => {

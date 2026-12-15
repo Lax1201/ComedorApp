@@ -258,7 +258,7 @@ Plantillas con componentes (producto + cantidad inicial). Al elegir una, sus com
 
 ## 6.5. Carrito y revisión
 
-Antes de confirmar se muestra: nombre, tipo de pedido, productos, cantidades, precios unitarios, subtotales, observaciones y total. Confirmación **explícita**. Tras confirmar la orden es definitiva (no editable ni cancelable). Si el cliente quiere agregar algo, se crea una **nueva comanda**.
+Antes de confirmar se muestra: nombre, tipo de pedido, productos, cantidades, precios unitarios, subtotales, observaciones y total. Confirmación **explícita**. Tras confirmar, las líneas ya enviadas no se editan, borran ni cancelan. En comandas `SIN_PAGAR` con `CantidadPlatos == 1` se permite **agregar productos en rondas/adiciones** (ver 8.5 y 9.4), conservando intacto lo anterior y sin volver a cobrar empaque en pedidos `PARA_LLEVAR`. Si la comanda ya está pagada, tiene varios platos o el cliente quiere algo distinto, se crea una **nueva comanda**.
 
 ## 6.6. Comportamiento de la PWA
 
@@ -287,9 +287,11 @@ Precios como **enteros en centavos de Córdoba**. Fechas de creación/pago/impre
 **Comanda**: Id (GUID), FechaOperativa, NumeroDiario, TipoPedido (`PARA_AQUI`/`PARA_LLEVAR`), NombreCliente, ObservacionesGenerales, FechaCreacion, TotalCentavos, EstadoPago (`SIN_PAGAR`/`PAGADA`), FechaPago, ClaveIdempotencia, HuellaSolicitud.
 Restricciones: único (FechaOperativa, NumeroDiario); único ClaveIdempotencia; nombre obligatorio; total calculado por el servidor.
 
-**DetalleComanda**: Id, ComandaId, ProductoId, NombreProducto (histórico), Cantidad, PrecioUnitarioCentavos (histórico), SubtotalCentavos, Observaciones.
+**DetalleComanda**: Id, ComandaId, NumeroRonda (default `1`), ProductoId, NombreProducto (histórico), Cantidad, PrecioUnitarioCentavos (histórico), SubtotalCentavos, Observaciones.
 
-**TrabajoImpresion**: Id (GUID), ComandaId (nullable), NumeroIntento, TipoImpresion (`ORIGINAL`/`REIMPRESION`/`REPORTE_DIARIO`), Estado, FechaCreacion, FechaEnvio, FechaResultado, MensajeError, IdTransporte, FechaReporte.
+**TrabajoImpresion**: Id (GUID), ComandaId (nullable), NumeroIntento, NumeroRonda (default `1`), TipoImpresion (`ORIGINAL`/`REIMPRESION`/`ADICION`/`REPORTE_DIARIO`), Estado, FechaCreacion, FechaEnvio, FechaResultado, MensajeError, IdTransporte, FechaReporte.
+
+**AdicionComanda**: Id (GUID), ComandaId, NumeroRonda, ClaveIdempotencia (único), HuellaSolicitud, SubtotalCentavos, FechaCreacion, TrabajoImpresionId (único). Registra cada ronda de productos agregada a una comanda existente; `ClaveIdempotencia` es única a nivel de adiciones para evitar duplicados.
 
 **Configuración de administración**: PIN administrativo almacenado como **hash con sal** (PBKDF2), nunca en claro.
 
@@ -311,8 +313,8 @@ Cada detalle guarda nombre y precio vigentes al crear la orden. Cambios posterio
 ## 8.4. Estado de pago
 Solo `SIN_PAGAR` y `PAGADA`. Toda orden nace `SIN_PAGAR`. Marcar como pagada registra `FechaPago`. La operación es idempotente (volver a marcar una pagada no cambia la fecha). No hay créditos, abonos, pagos parciales, saldos ni métodos de pago. No existe la acción "des-pagar" en la v1.x.
 
-## 8.5. Órdenes definitivas
-No se modifican ni se cancelan. Sin endpoints ni controles de edición/cancelación.
+## 8.5. Órdenes definitivas y adiciones
+Las líneas ya confirmadas de una comanda no se editan, borran ni cancelan; no existen endpoints de edición o cancelación de líneas. Como excepción controlada, en comandas `SIN_PAGAR` con `CantidadPlatos == 1` se permite agregar productos en rondas/adiciones: solo se insertan líneas nuevas con el precio vigente, las líneas originales permanecen intactas y el total se incrementa por el subtotal agregado. Si la comanda original es `PARA_LLEVAR`, la adición **no** modifica `CargoEmpaqueCentavos` ni vuelve a cobrar empaque. Las comandas `PAGADA` o con `CantidadPlatos > 1` rechazan adiciones con `409 Conflict`.
 
 ---
 
@@ -327,10 +329,18 @@ No se modifican ni se cancelan. Sin endpoints ni controles de edición/cancelaci
 6. La cola de impresión procesa el trabajo en segundo plano.
 
 ## 9.2. Idempotencia
-Misma clave + misma huella → devolver la comanda original (`200`) sin crear otra ni otro trabajo. Misma clave + huella distinta → `409`. Si la conexión se cae después de guardar y antes de responder, el cliente recupera la operación con la misma clave.
+Misma clave + misma huella → devolver la comanda original (`200`) sin crear otra ni otro trabajo. Misma clave + huella distinta → `409`. Si la conexión se cae después de guardar y antes de responder, el cliente recupera la operación con la misma clave. Las adiciones usan el mismo principio en `AdicionComanda.ClaveIdempotencia`: misma clave + misma huella → `200` con la adición original sin duplicar líneas ni trabajos; huella distinta → `409`.
 
 ## 9.3. Reimpresiones
-Mantienen el número de comanda, no modifican la venta, crean un trabajo nuevo (`REIMPRESION`, `NumeroIntento` +1) y se imprimen con la marca visible **REIMPRESIÓN**. Nunca automáticas (ver 5.5).
+Mantienen el número de comanda, no modifican la venta, crean un trabajo nuevo (`REIMPRESION`, `NumeroIntento` +1) y se imprimen con la marca visible **REIMPRESIÓN**. La reimpresión imprime la comanda completa actualizada, incluidas las adiciones. Nunca automáticas (ver 5.5).
+
+## 9.4. Adiciones por rondas
+1. La PWA abre el modo adición para una comanda `SIN_PAGAR` con `CantidadPlatos == 1` (si no cumple, no muestra la opción).
+2. El cliente agrega productos usando el catálogo, platos rápidos y opciones de preparación habituales; el panel muestra solo los ítems nuevos y no suma empaque.
+3. La PWA guarda un borrador y clave de idempotencia propios de la adición en `localStorage`.
+4. `POST /api/comandas/{id}/adiciones` valida comanda, pago, cantidad de platos, productos activos y opciones de preparación.
+5. En una transacción: calcula `max(NumeroRonda) + 1`, inserta los nuevos `DetalleComanda` con esa ronda, actualiza `TotalCentavos` sin tocar `CargoEmpaqueCentavos`, registra `AdicionComanda` y crea un `TrabajoImpresion` `ADICION`/`PENDIENTE` con `NumeroRonda` y `NumeroIntento` máximo + 1; luego notifica a la cola.
+6. La PWA muestra el número de comanda, el estado de impresión de la adición y permite volver a la comanda o al inicio.
 
 ---
 
@@ -342,8 +352,9 @@ Validar parámetros, limitar resultados (paginación), devolver errores estructu
 `GET /api/categorias` · `GET /api/productos` (activos) · `GET /api/plantillas`
 
 ## 10.2. Comandas
-`POST /api/comandas` (cabecera `Idempotency-Key` o campo en el cuerpo) · `GET /api/comandas?fecha=&estadoPago=&q=&pagina=` · `GET /api/comandas/{id}` · `GET /api/comandas/por-numero/{fecha}/{numero}` · `PUT /api/comandas/{id}/pago`
-No existen endpoints de modificación ni cancelación.
+`POST /api/comandas` (cabecera `Idempotency-Key` o campo en el cuerpo) · `POST /api/comandas/{id}/adiciones` (cabecera `Idempotency-Key` o campo `claveIdempotencia`, con `lineas`; solo `SIN_PAGAR` y `CantidadPlatos == 1`) · `GET /api/comandas?fecha=&estadoPago=&q=&pagina=` · `GET /api/comandas/{id}` · `GET /api/comandas/por-numero/{fecha}/{numero}` · `PUT /api/comandas/{id}/pago`
+
+La adición responde `201 Created` al crear una ronda nueva y `200 OK` con `reutilizada=true` cuando repite la misma clave y huella; una clave con huella distinta devuelve `409 Conflict`, igual que una comanda pagada o con varios platos. No existen endpoints de modificación ni cancelación de líneas.
 
 ## 10.3. Impresión
 `GET /api/impresion/estado` (transporte, nombre de impresora, salud, cola pendiente, último trabajo) · `GET /api/impresion/comanda/{id}` (trabajos y estados) · `POST /api/impresion/comanda/{id}/reimprimir`
@@ -362,7 +373,9 @@ Generados por `TicketRenderer` respetando `Columns`. Texto codificado con el cod
 
 **Ticket de cocina:** nombre del establecimiento; **número de comanda grande**; fecha y hora locales; tipo de pedido (PARA AQUÍ / PARA LLEVAR, destacado); nombre del cliente; líneas `cantidad x producto` con sus observaciones debajo; observaciones generales; **total general discreto al final**; marca "COMANDA DE COCINA"; avance y corte. **Sin precios individuales.**
 
-**Reimpresión:** idéntico, con la marca **REIMPRESIÓN** visible arriba.
+**Reimpresión:** idéntico, con la marca **REIMPRESIÓN** visible arriba; imprime la comanda completa actualizada, incluidas las adiciones.
+
+**Ticket de adición:** se envía solo con los ítems nuevos de la ronda. Encabezado destacado `*** AGREGADO A COMANDA {Número} ***` y `ADICIÓN #{NumeroRonda}`; fecha y hora de la adición; tipo de pedido; cliente; líneas `cantidad x producto` con observaciones únicamente de esa ronda; `Subtotal adición`; `Nuevo total comanda` acumulado; marca al pie `ADICIÓN A COCINA`; avance y corte. No repite los artículos originales.
 
 **Reporte diario (impresión manual):** establecimiento; fecha; cantidad de órdenes; por producto: cantidad, precio unitario, subtotal; total general. Distinto de una comanda y sin crear órdenes.
 

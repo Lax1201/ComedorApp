@@ -22,10 +22,18 @@ public sealed record ResultadoListaComandas(
     string? Titulo,
     string? Detalle);
 
+public sealed record ResultadoAdicionComanda(
+    int Codigo,
+    AdicionComandaDto? Adicion,
+    string? Titulo,
+    string? Detalle);
+
 public sealed class ComandaService
 {
     private const int MaxLineas = 100;
     private const int MaxCantidadPorLinea = 99;
+    private const int MaxCantidadPlatos = 50;
+    private const long CargoEmpaqueParaLlevarCentavos = 500;
 
     // Bloqueo en proceso para numeración consecutiva y re-chequeo de idempotencia.
     private static readonly SemaphoreSlim BloqueoCreacion = new(1, 1);
@@ -94,45 +102,27 @@ public sealed class ComandaService
             return Error(400, "Solicitud inválida", "Las observaciones generales no pueden superar 300 caracteres.");
         }
 
-        if (solicitud.Lineas is null || solicitud.Lineas.Count == 0)
+        if (solicitud.CantidadPlatos is < 1 or > MaxCantidadPlatos)
         {
-            return Error(400, "Solicitud inválida", "La comanda debe tener al menos un producto.");
+            return Error(
+                400,
+                "Solicitud inválida",
+                $"La cantidad de platos debe estar entre 1 y {MaxCantidadPlatos}.");
         }
 
-        if (solicitud.Lineas.Count > MaxLineas)
+        var cantidadPlatos = solicitud.CantidadPlatos;
+
+        var lineas = NormalizarLineas(
+            solicitud.Lineas,
+            "La comanda debe tener al menos un producto.",
+            out var detalleLineas);
+
+        if (lineas is null)
         {
-            return Error(400, "Solicitud inválida", $"La comanda no puede tener más de {MaxLineas} líneas.");
+            return Error(400, "Solicitud inválida", detalleLineas ?? "Revise las líneas.");
         }
 
-        var lineas = new List<LineaNormalizada>();
-        foreach (var linea in solicitud.Lineas)
-        {
-            if (linea is null || linea.ProductoId <= 0)
-            {
-                return Error(400, "Solicitud inválida", "Todas las líneas deben indicar un producto válido.");
-            }
-
-            if (linea.Cantidad is < 1 or > MaxCantidadPorLinea)
-            {
-                return Error(
-                    400,
-                    "Solicitud inválida",
-                    $"La cantidad de cada línea debe estar entre 1 y {MaxCantidadPorLinea}.");
-            }
-
-            var observacionLinea = string.IsNullOrWhiteSpace(linea.Observaciones)
-                ? null
-                : linea.Observaciones.Trim();
-
-            if (observacionLinea is { Length: > 200 })
-            {
-                return Error(400, "Solicitud inválida", "Las observaciones de una línea no pueden superar 200 caracteres.");
-            }
-
-            lineas.Add(new LineaNormalizada(linea.ProductoId, linea.Cantidad, observacionLinea));
-        }
-
-        var huella = CalcularHuella(tipoPedido, nombre, observaciones, lineas);
+        var huella = CalcularHuella(tipoPedido, nombre, observaciones, lineas, cantidadPlatos);
 
         await BloqueoCreacion.WaitAsync(ct);
         try
@@ -147,55 +137,14 @@ public sealed class ComandaService
                 return CompararExistente(existente, huella);
             }
 
-            var idsProductos = lineas.Select(l => l.ProductoId).Distinct().ToArray();
-            var productos = await _db.Productos
-                .AsNoTracking()
-                .Include(p => p.Categoria)
-                .Where(p => idsProductos.Contains(p.Id))
-                .ToDictionaryAsync(p => p.Id, ct);
-
-            var lineasValidadas = new List<LineaNormalizada>(lineas.Count);
-            foreach (var linea in lineas)
+            var validacion = await ValidarProductosAsync(lineas, ct);
+            if (!validacion.Ok)
             {
-                if (!productos.TryGetValue(linea.ProductoId, out var producto))
-                {
-                    return Error(400, "Solicitud inválida", $"El producto {linea.ProductoId} no existe.");
-                }
-
-                if (!producto.Activo || producto.Categoria is null || !producto.Categoria.Activa)
-                {
-                    return Error(400, "Solicitud inválida", $"El producto '{producto.Nombre}' no está disponible.");
-                }
-
-                var observacion = linea.Observaciones;
-                if (producto.OpcionesPreparacion.Count > 0)
-                {
-                    if (string.IsNullOrWhiteSpace(observacion))
-                    {
-                        return Error(
-                            400,
-                            "Preparación requerida",
-                            $"El producto '{producto.Nombre}' requiere elegir una preparación: " +
-                            $"{string.Join(", ", producto.OpcionesPreparacion)}.");
-                    }
-
-                    var opcion = producto.OpcionesPreparacion
-                        .FirstOrDefault(o => string.Equals(o, observacion, StringComparison.OrdinalIgnoreCase));
-
-                    if (opcion is null)
-                    {
-                        return Error(
-                            400,
-                            "Preparación inválida",
-                            $"La preparación '{observacion}' no es válida para '{producto.Nombre}'. " +
-                            $"Opciones: {string.Join(", ", producto.OpcionesPreparacion)}.");
-                    }
-
-                    observacion = opcion;
-                }
-
-                lineasValidadas.Add(linea with { Observaciones = observacion });
+                return Error(400, validacion.Titulo!, validacion.Detalle!);
             }
+
+            var productos = validacion.Productos;
+            var lineasValidadas = validacion.Lineas;
 
             var fechaOperativa = _reloj.FechaOperativaActual();
             var ahora = _reloj.AhoraUtc.UtcDateTime;
@@ -214,6 +163,7 @@ public sealed class ComandaService
                     huella,
                     fechaOperativa,
                     ahora,
+                    cantidadPlatos,
                     lineasValidadas,
                     productos);
 
@@ -270,6 +220,197 @@ public sealed class ComandaService
 
             _cola.Notificar();
             return new ResultadoCreacionComanda(201, MapearResumen(creada), null, null);
+        }
+        finally
+        {
+            BloqueoCreacion.Release();
+        }
+    }
+
+    public async Task<ResultadoAdicionComanda> AgregarAdicionAsync(
+        Guid comandaId,
+        CrearAdicionRequest? solicitud,
+        string? claveCabecera,
+        CancellationToken ct)
+    {
+        if (solicitud is null)
+        {
+            return ErrorAdicion(400, "Solicitud inválida", "El cuerpo de la solicitud es obligatorio.");
+        }
+
+        var clave = (string.IsNullOrWhiteSpace(claveCabecera) ? solicitud.ClaveIdempotencia : claveCabecera)?.Trim();
+        if (string.IsNullOrWhiteSpace(clave))
+        {
+            return ErrorAdicion(
+                400,
+                "Solicitud inválida",
+                "Falta la clave de idempotencia. Envíela en la cabecera 'Idempotency-Key' o en el campo 'claveIdempotencia'.");
+        }
+
+        if (clave.Length > 100)
+        {
+            return ErrorAdicion(400, "Solicitud inválida", "La clave de idempotencia no puede superar 100 caracteres.");
+        }
+
+        var lineas = NormalizarLineas(
+            solicitud.Lineas,
+            "La adición debe incluir al menos un producto.",
+            out var detalleLineas);
+
+        if (lineas is null)
+        {
+            return ErrorAdicion(400, "Solicitud inválida", detalleLineas ?? "Revise las líneas.");
+        }
+
+        var huella = CalcularHuellaAdicion(comandaId, lineas);
+
+        await BloqueoCreacion.WaitAsync(ct);
+        try
+        {
+            var existente = await _db.AdicionesComanda
+                .AsNoTracking()
+                .Include(a => a.Comanda)
+                .ThenInclude(c => c!.TrabajosImpresion)
+                .SingleOrDefaultAsync(a => a.ClaveIdempotencia == clave, ct);
+
+            if (existente is not null)
+            {
+                return CompararExistenteAdicion(existente, huella);
+            }
+
+            var comanda = await _db.Comandas
+                .Include(c => c.Detalles)
+                .Include(c => c.TrabajosImpresion)
+                .SingleOrDefaultAsync(c => c.Id == comandaId, ct);
+
+            if (comanda is null)
+            {
+                return ErrorAdicion(
+                    404,
+                    "Comanda no encontrada",
+                    "No existe una comanda con ese identificador.");
+            }
+
+            if (comanda.EstadoPago != EstadoPago.SIN_PAGAR)
+            {
+                return ErrorAdicion(
+                    409,
+                    "Comanda pagada",
+                    "No se pueden agregar productos a una comanda que ya está pagada.");
+            }
+
+            if (comanda.CantidadPlatos != 1)
+            {
+                return ErrorAdicion(
+                    409,
+                    "Comanda con varios platos",
+                    "Solo se pueden agregar productos a comandas con cantidad de platos igual a 1.");
+            }
+
+            var validacion = await ValidarProductosAsync(lineas, ct);
+            if (!validacion.Ok)
+            {
+                return ErrorAdicion(400, validacion.Titulo!, validacion.Detalle!);
+            }
+
+            var ahora = _reloj.AhoraUtc.UtcDateTime;
+            AdicionComanda? adicionCreada = null;
+
+            await using var transaccion = await _db.Database.BeginTransactionAsync(ct);
+            try
+            {
+                var maxDetalle = comanda.Detalles.Count == 0 ? 0 : comanda.Detalles.Max(d => d.NumeroRonda);
+                var maxTrabajo = comanda.TrabajosImpresion.Count == 0
+                    ? 0
+                    : comanda.TrabajosImpresion.Max(t => t.NumeroRonda);
+                var maxAdicion = await _db.AdicionesComanda
+                    .Where(a => a.ComandaId == comandaId)
+                    .MaxAsync(a => (int?)a.NumeroRonda, ct) ?? 0;
+                var nuevaRonda = Math.Max(1, Math.Max(maxDetalle, Math.Max(maxTrabajo, maxAdicion))) + 1;
+
+                long subtotalAdicion = 0;
+                foreach (var linea in validacion.Lineas)
+                {
+                    var producto = validacion.Productos[linea.ProductoId];
+                    var subtotal = checked(producto.PrecioCentavos * linea.Cantidad);
+                    subtotalAdicion = checked(subtotalAdicion + subtotal);
+
+                    comanda.Detalles.Add(new DetalleComanda
+                    {
+                        ComandaId = comanda.Id,
+                        NumeroRonda = nuevaRonda,
+                        ProductoId = producto.Id,
+                        NombreProducto = producto.Nombre,
+                        Cantidad = linea.Cantidad,
+                        PrecioUnitarioCentavos = producto.PrecioCentavos,
+                        SubtotalCentavos = subtotal,
+                        Observaciones = linea.Observaciones,
+                    });
+                }
+
+                comanda.TotalCentavos = checked(comanda.TotalCentavos + subtotalAdicion);
+
+                var maxIntento = comanda.TrabajosImpresion.Count == 0
+                    ? 0
+                    : comanda.TrabajosImpresion.Max(t => t.NumeroIntento);
+                var trabajo = new TrabajoImpresion
+                {
+                    ComandaId = comanda.Id,
+                    NumeroIntento = maxIntento + 1,
+                    NumeroRonda = nuevaRonda,
+                    TipoImpresion = TipoImpresion.ADICION,
+                    Estado = EstadoImpresion.PENDIENTE,
+                    FechaCreacion = ahora,
+                };
+                comanda.TrabajosImpresion.Add(trabajo);
+
+                var adicion = new AdicionComanda
+                {
+                    ComandaId = comanda.Id,
+                    Comanda = comanda,
+                    NumeroRonda = nuevaRonda,
+                    ClaveIdempotencia = clave,
+                    HuellaSolicitud = huella,
+                    SubtotalCentavos = subtotalAdicion,
+                    FechaCreacion = ahora,
+                    TrabajoImpresionId = trabajo.Id,
+                    TrabajoImpresion = trabajo,
+                };
+                _db.AdicionesComanda.Add(adicion);
+
+                await _db.SaveChangesAsync(ct);
+                await transaccion.CommitAsync(ct);
+                adicionCreada = adicion;
+            }
+            catch (DbUpdateException ex) when (EsConflictoClaveIdempotencia(ex))
+            {
+                await transaccion.RollbackAsync(ct);
+                _db.ChangeTracker.Clear();
+
+                var otro = await _db.AdicionesComanda
+                    .AsNoTracking()
+                    .Include(a => a.Comanda)
+                    .ThenInclude(c => c!.TrabajosImpresion)
+                    .SingleOrDefaultAsync(a => a.ClaveIdempotencia == clave, ct);
+
+                if (otro is not null)
+                {
+                    return CompararExistenteAdicion(otro, huella);
+                }
+
+                throw;
+            }
+
+            _log.LogInformation(
+                "Adición {NumeroRonda} agregada a la comanda {NumeroDiario}/{FechaOperativa} (id {ComandaId}); subtotal {SubtotalCentavos} centavos.",
+                adicionCreada!.NumeroRonda,
+                comanda.NumeroDiario,
+                comanda.FechaOperativa,
+                comanda.Id,
+                adicionCreada.SubtotalCentavos);
+
+            _cola.Notificar();
+            return new ResultadoAdicionComanda(201, MapearAdicion(adicionCreada, reutilizada: false), null, null);
         }
         finally
         {
@@ -423,11 +564,15 @@ public sealed class ComandaService
         var ultimoIntento = await _db.TrabajosImpresion
             .Where(t => t.ComandaId == comandaId)
             .MaxAsync(t => (int?)t.NumeroIntento, ct) ?? 0;
+        var ultimaRonda = await _db.TrabajosImpresion
+            .Where(t => t.ComandaId == comandaId)
+            .MaxAsync(t => (int?)t.NumeroRonda, ct) ?? 1;
 
         var trabajo = new TrabajoImpresion
         {
             ComandaId = comandaId,
             NumeroIntento = ultimoIntento + 1,
+            NumeroRonda = Math.Max(1, ultimaRonda),
             TipoImpresion = TipoImpresion.REIMPRESION,
             Estado = EstadoImpresion.PENDIENTE,
             FechaCreacion = _reloj.AhoraUtc.UtcDateTime,
@@ -454,6 +599,7 @@ public sealed class ComandaService
         string huella,
         string fechaOperativa,
         DateTime ahora,
+        int cantidadPlatos,
         IReadOnlyList<LineaNormalizada> lineas,
         IReadOnlyDictionary<int, Producto> productos)
     {
@@ -464,6 +610,7 @@ public sealed class ComandaService
             NombreCliente = nombre,
             ObservacionesGenerales = observaciones,
             FechaCreacion = ahora,
+            CantidadPlatos = cantidadPlatos,
             EstadoPago = EstadoPago.SIN_PAGAR,
             ClaveIdempotencia = clave,
             HuellaSolicitud = huella,
@@ -473,26 +620,34 @@ public sealed class ComandaService
         foreach (var linea in lineas)
         {
             var producto = productos[linea.ProductoId];
-            var subtotal = checked(producto.PrecioCentavos * linea.Cantidad);
+            var cantidad = checked(linea.Cantidad * cantidadPlatos);
+            var subtotal = checked(producto.PrecioCentavos * cantidad);
             total = checked(total + subtotal);
 
             comanda.Detalles.Add(new DetalleComanda
             {
                 ComandaId = comanda.Id,
+                NumeroRonda = 1,
                 ProductoId = producto.Id,
                 NombreProducto = producto.Nombre,
-                Cantidad = linea.Cantidad,
+                Cantidad = cantidad,
                 PrecioUnitarioCentavos = producto.PrecioCentavos,
                 SubtotalCentavos = subtotal,
                 Observaciones = linea.Observaciones,
             });
         }
 
-        comanda.TotalCentavos = total;
+        var cargoEmpaque = tipoPedido == TipoPedido.PARA_LLEVAR
+            ? checked(CargoEmpaqueParaLlevarCentavos * cantidadPlatos)
+            : 0;
+
+        comanda.CargoEmpaqueCentavos = cargoEmpaque;
+        comanda.TotalCentavos = checked(total + cargoEmpaque);
         comanda.TrabajosImpresion.Add(new TrabajoImpresion
         {
             ComandaId = comanda.Id,
             NumeroIntento = 1,
+            NumeroRonda = 1,
             TipoImpresion = TipoImpresion.ORIGINAL,
             Estado = EstadoImpresion.PENDIENTE,
             FechaCreacion = ahora,
@@ -522,13 +677,15 @@ public sealed class ComandaService
         TipoPedido tipoPedido,
         string nombre,
         string? observaciones,
-        IReadOnlyList<LineaNormalizada> lineas)
+        IReadOnlyList<LineaNormalizada> lineas,
+        int cantidadPlatos)
     {
         var canonico = new
         {
             tipoPedido = tipoPedido.ToString(),
             nombre,
             observaciones,
+            cantidadPlatos,
             lineas = lineas
                 .Select(l => new { l.ProductoId, l.Cantidad, l.Observaciones })
                 .OrderBy(l => l.ProductoId)
@@ -540,6 +697,175 @@ public sealed class ComandaService
         var json = JsonSerializer.Serialize(canonico);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json))).ToLowerInvariant();
     }
+
+    private static List<LineaNormalizada>? NormalizarLineas(
+        IReadOnlyList<CrearComandaLineaDto>? solicitudLineas,
+        string mensajeSinLineas,
+        out string? detalle)
+    {
+        detalle = null;
+        if (solicitudLineas is null || solicitudLineas.Count == 0)
+        {
+            detalle = mensajeSinLineas;
+            return null;
+        }
+
+        if (solicitudLineas.Count > MaxLineas)
+        {
+            detalle = $"La comanda no puede tener más de {MaxLineas} líneas.";
+            return null;
+        }
+
+        var lineas = new List<LineaNormalizada>();
+        foreach (var linea in solicitudLineas)
+        {
+            if (linea is null || linea.ProductoId <= 0)
+            {
+                detalle = "Todas las líneas deben indicar un producto válido.";
+                return null;
+            }
+
+            if (linea.Cantidad is < 1 or > MaxCantidadPorLinea)
+            {
+                detalle = $"La cantidad de cada línea debe estar entre 1 y {MaxCantidadPorLinea}.";
+                return null;
+            }
+
+            var observacionLinea = string.IsNullOrWhiteSpace(linea.Observaciones)
+                ? null
+                : linea.Observaciones.Trim();
+
+            if (observacionLinea is { Length: > 200 })
+            {
+                detalle = "Las observaciones de una línea no pueden superar 200 caracteres.";
+                return null;
+            }
+
+            lineas.Add(new LineaNormalizada(linea.ProductoId, linea.Cantidad, observacionLinea));
+        }
+
+        return lineas;
+    }
+
+    private async Task<ResultadoValidacionProductos> ValidarProductosAsync(
+        IReadOnlyList<LineaNormalizada> lineas,
+        CancellationToken ct)
+    {
+        var idsProductos = lineas.Select(l => l.ProductoId).Distinct().ToArray();
+        var productos = await _db.Productos
+            .AsNoTracking()
+            .Include(p => p.Categoria)
+            .Where(p => idsProductos.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, ct);
+
+        var lineasValidadas = new List<LineaNormalizada>(lineas.Count);
+        foreach (var linea in lineas)
+        {
+            if (!productos.TryGetValue(linea.ProductoId, out var producto))
+            {
+                return new ResultadoValidacionProductos(
+                    false,
+                    productos,
+                    lineasValidadas,
+                    "Solicitud inválida",
+                    $"El producto {linea.ProductoId} no existe.");
+            }
+
+            if (!producto.Activo || producto.Categoria is null || !producto.Categoria.Activa)
+            {
+                return new ResultadoValidacionProductos(
+                    false,
+                    productos,
+                    lineasValidadas,
+                    "Solicitud inválida",
+                    $"El producto '{producto.Nombre}' no está disponible.");
+            }
+
+            var observacion = linea.Observaciones;
+            if (producto.OpcionesPreparacion.Count > 0)
+            {
+                if (string.IsNullOrWhiteSpace(observacion))
+                {
+                    return new ResultadoValidacionProductos(
+                        false,
+                        productos,
+                        lineasValidadas,
+                        "Preparación requerida",
+                        $"El producto '{producto.Nombre}' requiere elegir una preparación: " +
+                        $"{string.Join(", ", producto.OpcionesPreparacion)}.");
+                }
+
+                var opcion = producto.OpcionesPreparacion
+                    .FirstOrDefault(o => string.Equals(o, observacion, StringComparison.OrdinalIgnoreCase));
+
+                if (opcion is null)
+                {
+                    return new ResultadoValidacionProductos(
+                        false,
+                        productos,
+                        lineasValidadas,
+                        "Preparación inválida",
+                        $"La preparación '{observacion}' no es válida para '{producto.Nombre}'. " +
+                        $"Opciones: {string.Join(", ", producto.OpcionesPreparacion)}.");
+                }
+
+                observacion = opcion;
+            }
+
+            lineasValidadas.Add(linea with { Observaciones = observacion });
+        }
+
+        return new ResultadoValidacionProductos(true, productos, lineasValidadas, null, null);
+    }
+
+    private static string CalcularHuellaAdicion(Guid comandaId, IReadOnlyList<LineaNormalizada> lineas)
+    {
+        var canonico = new
+        {
+            comandaId,
+            lineas = lineas
+                .Select(l => new { l.ProductoId, l.Cantidad, l.Observaciones })
+                .OrderBy(l => l.ProductoId)
+                .ThenBy(l => l.Observaciones, StringComparer.Ordinal)
+                .ThenBy(l => l.Cantidad)
+                .ToArray(),
+        };
+
+        var json = JsonSerializer.Serialize(canonico);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json))).ToLowerInvariant();
+    }
+
+    private static ResultadoAdicionComanda CompararExistenteAdicion(AdicionComanda existente, string huella)
+    {
+        if (!string.Equals(existente.HuellaSolicitud, huella, StringComparison.Ordinal))
+        {
+            return ErrorAdicion(
+                409,
+                "Conflicto de idempotencia",
+                "La clave de idempotencia ya fue usada con datos distintos. No se agregó ni modificó ninguna línea.");
+        }
+
+        return new ResultadoAdicionComanda(
+            200,
+            MapearAdicion(existente, reutilizada: true),
+            null,
+            null);
+    }
+
+    private static AdicionComandaDto MapearAdicion(AdicionComanda adicion, bool reutilizada)
+    {
+        return new AdicionComandaDto(
+            adicion.Id,
+            adicion.ComandaId,
+            adicion.NumeroRonda,
+            adicion.SubtotalCentavos,
+            adicion.TrabajoImpresionId,
+            MapearResumen(adicion.Comanda!, reutilizada),
+            reutilizada);
+    }
+
+    private static ResultadoAdicionComanda ErrorAdicion(int codigo, string titulo, string detalle) =>
+        new(codigo, null, titulo, detalle);
 
     private static bool TryParseEnumPorNombre<T>(string? valor, out T resultado) where T : struct, Enum
     {
@@ -590,6 +916,8 @@ public sealed class ComandaService
             comanda.TipoPedido.ToString(),
             comanda.NombreCliente,
             comanda.TotalCentavos,
+            comanda.CargoEmpaqueCentavos,
+            comanda.CantidadPlatos,
             comanda.EstadoPago.ToString(),
             (ultimoTrabajo?.Estado ?? EstadoImpresion.PENDIENTE).ToString(),
             comanda.FechaCreacion,
@@ -609,7 +937,8 @@ public sealed class ComandaService
             trabajo.FechaResultado,
             trabajo.IdTransporte,
             trabajo.MensajeError,
-            trabajo.FechaReporte);
+            trabajo.FechaReporte,
+            trabajo.NumeroRonda);
     }
 
     private static ComandaDetalleDto MapearDetalle(Comanda comanda)
@@ -623,7 +952,8 @@ public sealed class ComandaService
                 d.Cantidad,
                 d.PrecioUnitarioCentavos,
                 d.SubtotalCentavos,
-                d.Observaciones))
+                d.Observaciones,
+                d.NumeroRonda))
             .ToArray();
 
         var trabajos = comanda.TrabajosImpresion
@@ -632,8 +962,15 @@ public sealed class ComandaService
             .Select(MapearTrabajo)
             .ToArray();
 
-        return new ComandaDetalleDto(MapearResumen(comanda), lineas, trabajos);
+        return new ComandaDetalleDto(MapearResumen(comanda), lineas, trabajos, comanda.CantidadPlatos);
     }
 
     private sealed record LineaNormalizada(int ProductoId, int Cantidad, string? Observaciones);
+
+    private sealed record ResultadoValidacionProductos(
+        bool Ok,
+        Dictionary<int, Producto> Productos,
+        List<LineaNormalizada> Lineas,
+        string? Titulo,
+        string? Detalle);
 }

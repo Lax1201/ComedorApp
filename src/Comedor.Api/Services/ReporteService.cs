@@ -57,11 +57,34 @@ public sealed class ReporteService
                 grupo.Key.PrecioUnitarioCentavos,
                 grupo.Sum(d => d.Cantidad),
                 grupo.Sum(d => d.SubtotalCentavos)))
+            .ToList();
+
+        var cargosEmpaque = await _db.Comandas
+            .AsNoTracking()
+            .Where(c => c.FechaOperativa == fechaOperativa && c.CargoEmpaqueCentavos > 0)
+            .Select(c => c.CargoEmpaqueCentavos)
+            .ToListAsync(ct);
+
+        if (cargosEmpaque.Count > 0)
+        {
+            const long cargoPorEmpaque = 500;
+            var cantidadEmpaques = cargosEmpaque.Sum(cargo => (int)(cargo / cargoPorEmpaque));
+            var subtotalEmpaques = cargosEmpaque.Sum();
+
+            productos.Add(new LineaReporteDto(
+                0,
+                "Empaque para llevar",
+                cargoPorEmpaque,
+                cantidadEmpaques,
+                subtotalEmpaques));
+        }
+
+        var productosOrdenados = productos
             .OrderBy(linea => linea.NombreProducto)
             .ThenBy(linea => linea.PrecioUnitarioCentavos)
             .ToArray();
 
-        return new ReporteDiarioDto(fechaOperativa, cantidadOrdenes, totalCentavos, productos);
+        return new ReporteDiarioDto(fechaOperativa, cantidadOrdenes, totalCentavos, productosOrdenados);
     }
 
     public async Task<ReporteImpresionRespuesta> SolicitarImpresionAsync(

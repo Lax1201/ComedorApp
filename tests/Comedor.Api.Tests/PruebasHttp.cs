@@ -48,7 +48,8 @@ internal static class PruebasHttp
         string tipo = "PARA_AQUI",
         string? observaciones = null,
         int? segundoProductoId = null,
-        int segundaCantidad = 1)
+        int segundaCantidad = 1,
+        int cantidadPlatos = 1)
     {
         var lineas = new List<object>
         {
@@ -69,6 +70,7 @@ internal static class PruebasHttp
                 nombreCliente = nombre,
                 observacionesGenerales = (string?)null,
                 lineas,
+                cantidadPlatos,
             },
             clave);
 
@@ -79,6 +81,50 @@ internal static class PruebasHttp
         }
 
         return (respuesta, comanda);
+    }
+
+    public static async Task<(HttpResponseMessage Respuesta, AdicionComandaDto? Adicion)> CrearAdicionAsync(
+        HttpClient cliente,
+        Guid comandaId,
+        string clave,
+        int productoId,
+        int cantidad = 1,
+        string? observaciones = null,
+        int? segundoProductoId = null,
+        int segundaCantidad = 1)
+    {
+        var lineas = new List<object>
+        {
+            new { productoId, cantidad, observaciones },
+        };
+
+        if (segundoProductoId is not null)
+        {
+            lineas.Add(new
+            {
+                productoId = segundoProductoId.Value,
+                cantidad = segundaCantidad,
+                observaciones = (string?)null,
+            });
+        }
+
+        var respuesta = await PostJsonAsync(
+            cliente,
+            $"/api/comandas/{comandaId}/adiciones",
+            new
+            {
+                claveIdempotencia = clave,
+                lineas,
+            },
+            clave);
+
+        AdicionComandaDto? adicion = null;
+        if (respuesta.IsSuccessStatusCode)
+        {
+            adicion = await respuesta.Content.ReadFromJsonAsync<AdicionComandaDto>(Json);
+        }
+
+        return (respuesta, adicion);
     }
 
     public static async Task<string> LoginAdminAsync(HttpClient cliente, string pin = "2468")

@@ -7,7 +7,21 @@ public sealed record CrearComandaRequest(
     string? NombreCliente,
     string? ObservacionesGenerales,
     string? ClaveIdempotencia,
+    IReadOnlyList<CrearComandaLineaDto>? Lineas,
+    int CantidadPlatos = 1);
+
+public sealed record CrearAdicionRequest(
+    string? ClaveIdempotencia,
     IReadOnlyList<CrearComandaLineaDto>? Lineas);
+
+public sealed record AdicionComandaDto(
+    Guid Id,
+    Guid ComandaId,
+    int NumeroRonda,
+    long SubtotalCentavos,
+    Guid TrabajoImpresionId,
+    ComandaResumenDto Comanda,
+    bool Reutilizada = false);
 
 public sealed record ComandaResumenDto(
     Guid Id,
@@ -16,6 +30,8 @@ public sealed record ComandaResumenDto(
     string TipoPedido,
     string NombreCliente,
     long TotalCentavos,
+    long CargoEmpaqueCentavos,
+    int CantidadPlatos,
     string EstadoPago,
     string EstadoImpresion,
     DateTime FechaCreacion,
@@ -29,7 +45,8 @@ public sealed record LineaComandaDto(
     int Cantidad,
     long PrecioUnitarioCentavos,
     long SubtotalCentavos,
-    string? Observaciones);
+    string? Observaciones,
+    int NumeroRonda);
 
 public sealed record TrabajoImpresionDto(
     Guid Id,
@@ -41,12 +58,14 @@ public sealed record TrabajoImpresionDto(
     DateTime? FechaResultado,
     string? IdTransporte,
     string? MensajeError,
-    string? FechaReporte);
+    string? FechaReporte,
+    int NumeroRonda);
 
 public sealed record ComandaDetalleDto(
     ComandaResumenDto Resumen,
     IReadOnlyList<LineaComandaDto> Lineas,
-    IReadOnlyList<TrabajoImpresionDto> Trabajos);
+    IReadOnlyList<TrabajoImpresionDto> Trabajos,
+    int CantidadPlatos);
 
 public sealed record ListaComandasDto(
     int Pagina,

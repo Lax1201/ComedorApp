@@ -64,6 +64,14 @@ export interface Borrador {
   nombreCliente: string;
   lineas: LineaCarrito[];
   observacionesGenerales: string;
+  cantidadPlatos: number;
+  claveIdempotencia: string;
+  actualizadoEn: string;
+}
+
+export interface BorradorAdicion {
+  comandaId: string;
+  lineas: LineaCarrito[];
   claveIdempotencia: string;
   actualizadoEn: string;
 }
@@ -75,6 +83,8 @@ export interface ComandaResumen {
   tipoPedido: TipoPedido;
   nombreCliente: string;
   totalCentavos: number;
+  cargoEmpaqueCentavos: number;
+  cantidadPlatos: number;
   estadoPago: EstadoPago;
   estadoImpresion: EstadoImpresion;
   fechaCreacion: string;
@@ -90,12 +100,13 @@ export interface LineaComanda {
   precioUnitarioCentavos: number;
   subtotalCentavos: number;
   observaciones: string | null;
+  numeroRonda: number;
 }
 
 export interface TrabajoImpresion {
   id: string;
   numeroIntento: number;
-  tipoImpresion: 'ORIGINAL' | 'REIMPRESION' | 'REPORTE_DIARIO';
+  tipoImpresion: 'ORIGINAL' | 'REIMPRESION' | 'ADICION' | 'REPORTE_DIARIO';
   estado: EstadoImpresion;
   fechaCreacion: string;
   fechaEnvio: string | null;
@@ -103,12 +114,24 @@ export interface TrabajoImpresion {
   idTransporte: string | null;
   mensajeError: string | null;
   fechaReporte: string | null;
+  numeroRonda: number;
+}
+
+export interface AdicionRespuesta {
+  id: string;
+  comandaId: string;
+  numeroRonda: number;
+  subtotalCentavos: number;
+  trabajoImpresionId: string;
+  comanda: ComandaResumen;
+  reutilizada?: boolean;
 }
 
 export interface ComandaDetalle {
   resumen: ComandaResumen;
   lineas: LineaComanda[];
   trabajos: TrabajoImpresion[];
+  cantidadPlatos: number;
 }
 
 export interface ListaComandas {
@@ -163,6 +186,12 @@ export interface EntradaTrabajoImpresion {
   idTrabajo: string;
   numeroIntento?: number;
   estado: string;
+}
+
+export interface TicketPreview {
+  comandaId: string | null;
+  titulo: string;
+  texto: string;
 }
 
 export interface RespuestaReporteImpresion {

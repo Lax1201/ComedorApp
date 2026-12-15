@@ -18,6 +18,10 @@ public sealed class Comanda
 
     public long TotalCentavos { get; set; }
 
+    public int CantidadPlatos { get; set; } = 1;
+
+    public long CargoEmpaqueCentavos { get; set; }
+
     public EstadoPago EstadoPago { get; set; } = EstadoPago.SIN_PAGAR;
 
     public DateTime? FechaPago { get; set; }
@@ -27,6 +31,8 @@ public sealed class Comanda
     public string HuellaSolicitud { get; set; } = string.Empty;
 
     public List<DetalleComanda> Detalles { get; set; } = [];
+
+    public List<AdicionComanda> Adiciones { get; set; } = [];
 
     public List<TrabajoImpresion> TrabajosImpresion { get; set; } = [];
 }

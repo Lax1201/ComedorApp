@@ -155,11 +155,24 @@ Los datos están en `C:\ProgramData\Comedor\`:
 5. La **orden actual** se mantiene visible arriba en móvil (o a la derecha en escritorio).
    La preparación elegida aparece debajo del producto en la orden y se imprime bajo la línea
    del ticket de cocina. Ajuste cantidades con − / +; al bajar de 1 a 0 el artículo se elimina.
+   Use **Platos: − 1 +** para pedir varios platos iguales: el total y el empaque se multiplican;
+   el ticket muestra `*** N PLATOS IGUALES ***` y la cantidad por plato.
 6. Revise el **Total** en el pie del panel y toque **Confirmar pedido** una sola vez.
-   El botón se deshabilita mientras envía.
+   Los pedidos **PARA LLEVAR** incluyen automáticamente **C$ 5.00 de empaque por plato**: el panel
+   muestra `Empaque +C$ 5.00` o `Empaque (3 × C$ 5.00)` y el ticket y el detalle lo desglosan.
+   El botón se deshabilita mientras envía. El selector **Comer aquí / Para llevar** de la parte
+   superior permite cambiar el tipo antes de confirmar.
 7. Si falta el nombre, la app lo avisa y lleva el foco al campo correspondiente.
 8. La comanda se registra **antes** de imprimir y recibe un número diario.
-9. La pantalla muestra el número y el estado de impresión real.
+9. La pantalla muestra el número y el estado de impresión real. El botón **Ver ticket** muestra
+   una vista previa legible sin enviar nada a la impresora. El botón **Repetir para otro
+   cliente** precarga los mismos artículos, preparaciones y cantidad de platos con el nombre
+   vacío y una clave de idempotencia nueva.
+
+Si más tarde el cliente pide más productos y la comanda sigue **SIN_PAGAR** con un solo plato,
+puede usar **Órdenes → la comanda → Agregar productos**. Se creará una ronda nueva y un ticket
+de adición independiente para cocina; si la comanda ya está pagada o tiene varios platos, debe
+registrar una comanda nueva.
 
 Si se corta la red durante la confirmación:
 
@@ -193,16 +206,28 @@ existe.
 - Busque por **número** o por **nombre**. La búsqueda por texto o número revisa todas las fechas.
 - Toque una comanda para ver:
   - Cliente, tipo, fecha, total.
-  - Productos (con observaciones históricas si existen).
+  - Productos (con observaciones históricas si existen) y, si aplica, la fila
+    `Empaque para llevar` antes del total.
   - Historial de trabajos de impresión con sus estados y mensajes.
 - **Marcar como PAGADA**: pide confirmación y registra la fecha del pago. Es idempotente. No se
   puede “des-pagar” en esta versión.
 - **Reimprimir**: siempre es una acción manual. La app advierte especialmente cuando el estado
   es `VERIFICADO` o `RESULTADO_INCIERTO`; en este último caso puede que el ticket ya haya salido.
   La reimpresión lleva la marca **REIMPRESIÓN**.
+- **Ver ticket**: muestra la vista previa del ticket de cocina sin usar la impresora.
+- **Agregar productos**: aparece solo si la comanda está **SIN PAGAR** y tiene **un solo plato**.
+  Abre Nuevo pedido en modo adición; los productos nuevos se envían a cocina en un ticket
+  exclusivo de la ronda (`ADICIÓN #2`, `ADICIÓN A COCINA`), sin repetir los artículos originales.
+  Las líneas ya enviadas no se editan; en pedidos para llevar no se vuelve a cobrar empaque.
+  Cada línea agregada aparece en el detalle con la etiqueta `Adición #N`.
+- **Copiar a nuevo pedido**: precarga los productos activos de la comanda (divididos entre
+  `cantidadPlatos`) en Nuevo pedido, deja el nombre vacío y avisa si algún producto ya no está
+  activo. No modifica la comanda original.
 
-No existen controles para editar ni cancelar una comanda confirmada. Si el cliente agrega algo,
-se registra una **nueva comanda**.
+No existen controles para editar ni cancelar líneas de una comanda confirmada. Si la comanda ya
+está pagada, tiene varios platos o el cliente quiere algo distinto, se registra una **nueva
+comanda**. Las adiciones solo aplican a comandas `SIN_PAGAR` de un plato y pueden hacerse en
+varias rondas sucesivas; cada una conserva su propia clave de idempotencia y su propio ticket.
 
 ### Si una impresión falla
 
@@ -228,11 +253,13 @@ Get-Printer -Name "AON PR-200" | Format-List Name, PrinterStatus, JobCount
 
 - Total vendido.
 - Cantidad de órdenes.
-- Por producto: cantidad, precio unitario histórico y subtotal.
+- Por producto: cantidad, precio unitario histórico y subtotal; los pedidos para llevar
+  aparecen agrupados como `Empaque para llevar`.
 - Incluye todas las comandas de la fecha, pagadas o no; el estado de pago se consulta en Órdenes.
 - Si un producto cambió de precio durante el día, pueden aparecer dos líneas con precios
   distintos; es correcto porque los precios históricos no se mezclan.
 
+**Ver ticket del reporte** muestra la vista previa del ticket diario sin enviarlo a la impresora.
 **Imprimir reporte** envía un `TrabajoImpresion` de tipo `REPORTE_DIARIO` a la misma impresora.
 No crea órdenes. La impresión es manual y no se declara impresa hasta verificar el ticket.
 

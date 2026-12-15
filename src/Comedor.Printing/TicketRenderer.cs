@@ -172,6 +172,11 @@ public sealed class TicketRenderer
     {
         ArgumentNullException.ThrowIfNull(modelo);
 
+        if (modelo.EsAdicion)
+        {
+            return TicketCocinaAdicion(modelo);
+        }
+
         var b = CrearBuilder();
         b.Alinear(Alineacion.Centro)
             .Negrita(true)
@@ -200,9 +205,38 @@ public sealed class TicketRenderer
             .Linea($"Cliente: {modelo.NombreCliente}")
             .Separador('-');
 
+        var cantidadPlatos = modelo.CantidadPlatos < 1 ? 1 : modelo.CantidadPlatos;
+
+        if (cantidadPlatos > 1)
+        {
+            var avisoPlatos = $"*** {cantidadPlatos.ToString(CultureInfo.InvariantCulture)} PLATOS IGUALES ***";
+            b.Alinear(Alineacion.Centro)
+                .Negrita(true);
+
+            if (avisoPlatos.Length * 2 <= _opciones.Columns)
+            {
+                b.Tamano(2, 1);
+            }
+            else
+            {
+                b.Tamano(1, 2);
+            }
+
+            b.Linea(avisoPlatos)
+                .Tamano(1, 1)
+                .Negrita(false)
+                .Alinear(Alineacion.Izquierda)
+                .Linea("Cada plato:")
+                .Separador('-');
+        }
+
         foreach (var linea in modelo.Lineas)
         {
-            b.Linea($"{linea.Cantidad} x {linea.Producto}");
+            var cantidadPorPlato = cantidadPlatos > 1
+                ? linea.Cantidad / cantidadPlatos
+                : linea.Cantidad;
+
+            b.Linea($"{cantidadPorPlato} x {linea.Producto}");
             if (!string.IsNullOrWhiteSpace(linea.Observaciones))
             {
                 b.Linea($"    - {linea.Observaciones}");
@@ -215,12 +249,87 @@ public sealed class TicketRenderer
                 .Linea($"Obs: {modelo.ObservacionesGenerales}");
         }
 
-        b.Separador('-')
-            .LineaDosColumnas(string.Empty, $"TOTAL C$ {FormatearCordobas(modelo.TotalCentavos)}")
+        b.Separador('-');
+
+        if (modelo.CargoEmpaqueCentavos > 0)
+        {
+            if (cantidadPlatos > 1)
+            {
+                var empaquePorPlato = modelo.CargoEmpaqueCentavos / cantidadPlatos;
+                b.Linea(
+                    $"Empaque ({cantidadPlatos.ToString(CultureInfo.InvariantCulture)} x C$ {FormatearCordobas(empaquePorPlato)}): C$ {FormatearCordobas(modelo.CargoEmpaqueCentavos)}");
+            }
+            else
+            {
+                b.Linea($"Empaque para llevar: C$ {FormatearCordobas(modelo.CargoEmpaqueCentavos)}");
+            }
+        }
+
+        b.LineaDosColumnas(string.Empty, $"TOTAL C$ {FormatearCordobas(modelo.TotalCentavos)}")
             .Separador('=')
             .Alinear(Alineacion.Centro)
             .Negrita(true)
             .Linea("COMANDA DE COCINA")
+            .Negrita(false)
+            .Alinear(Alineacion.Izquierda)
+            .Avanzar(_opciones.FeedLinesBeforeCut)
+            .Cortar();
+
+        return b.Construir();
+    }
+
+    private byte[] TicketCocinaAdicion(TicketCocinaModelo modelo)
+    {
+        var b = CrearBuilder();
+        b.Alinear(Alineacion.Centro)
+            .Negrita(true)
+            .Linea(_opciones.StoreName)
+            .Negrita(false)
+            .Separador('-');
+
+        var ronda = modelo.NumeroRonda < 1 ? 1 : modelo.NumeroRonda;
+        var numero = modelo.Numero.ToString("000", CultureInfo.InvariantCulture);
+        var aviso = $"*** AGREGADO A COMANDA {numero} ***";
+        b.Negrita(true);
+        if (aviso.Length * 2 <= _opciones.Columns)
+        {
+            b.Tamano(2, 1);
+        }
+        else
+        {
+            b.Tamano(1, 2);
+        }
+
+        b.Linea(aviso)
+            .Tamano(1, 1)
+            .Linea($"ADICIÓN #{ronda.ToString(CultureInfo.InvariantCulture)}")
+            .Negrita(false)
+            .Alinear(Alineacion.Izquierda)
+            .LineaDosColumnas(
+                string.Empty,
+                modelo.FechaHoraLocal.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture))
+            .Negrita(true)
+            .Linea(modelo.TipoPedido)
+            .Negrita(false)
+            .Linea($"Cliente: {modelo.NombreCliente}")
+            .Separador('-');
+
+        foreach (var linea in modelo.Lineas)
+        {
+            b.Linea($"{linea.Cantidad} x {linea.Producto}");
+            if (!string.IsNullOrWhiteSpace(linea.Observaciones))
+            {
+                b.Linea($"    - {linea.Observaciones}");
+            }
+        }
+
+        b.Separador('-')
+            .LineaDosColumnas("Subtotal adición", $"C$ {FormatearCordobas(modelo.SubtotalAdicionCentavos)}")
+            .LineaDosColumnas("Nuevo total comanda", $"C$ {FormatearCordobas(modelo.TotalCentavos)}")
+            .Separador('=')
+            .Alinear(Alineacion.Centro)
+            .Negrita(true)
+            .Linea("ADICIÓN A COCINA")
             .Negrita(false)
             .Alinear(Alineacion.Izquierda)
             .Avanzar(_opciones.FeedLinesBeforeCut)

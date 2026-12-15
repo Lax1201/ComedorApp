@@ -10,6 +10,8 @@ public sealed class TrabajoImpresion
 
     public int NumeroIntento { get; set; } = 1;
 
+    public int NumeroRonda { get; set; } = 1;
+
     public TipoImpresion TipoImpresion { get; set; }
 
     public EstadoImpresion Estado { get; set; } = EstadoImpresion.PENDIENTE;

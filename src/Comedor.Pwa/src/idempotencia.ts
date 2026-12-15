@@ -1,6 +1,8 @@
-import type { Borrador, TipoPedido } from './models';
+import type { Borrador, BorradorAdicion, LineaCarrito, TipoPedido } from './models';
+import { normalizarCantidadPlatos } from './reglas';
 
 export const CLAVE_BORRADOR = 'comedor.borrador.v1';
+export const CLAVE_BORRADOR_ADICION = 'comedor.adicion.v1';
 
 function almacenamiento(): Storage | null {
   try {
@@ -37,6 +39,7 @@ export function crearBorrador(tipo: TipoPedido): Borrador {
     nombreCliente: '',
     lineas: [],
     observacionesGenerales: '',
+    cantidadPlatos: 1,
     claveIdempotencia: '',
     actualizadoEn: new Date().toISOString(),
   };
@@ -81,16 +84,27 @@ export function leerBorrador(): Borrador | null {
     return {
       tipo: datos.tipo,
       nombreCliente: datos.nombreCliente,
-      lineas: datos.lineas.filter(
-        (linea) =>
-          linea
-          && typeof linea.productoId === 'number'
-          && typeof linea.cantidad === 'number'
-          && typeof linea.nombre === 'string'
-          && typeof linea.precioCentavos === 'number',
-      ),
+      lineas: datos.lineas
+        .filter(
+          (linea) =>
+            linea
+            && typeof linea.productoId === 'number'
+            && typeof linea.cantidad === 'number'
+            && typeof linea.nombre === 'string'
+            && typeof linea.precioCentavos === 'number',
+        )
+        .map((linea) => ({
+          productoId: linea.productoId,
+          nombre: linea.nombre,
+          precioCentavos: linea.precioCentavos,
+          cantidad: linea.cantidad,
+          observaciones: typeof linea.observaciones === 'string' ? linea.observaciones : '',
+        })),
       observacionesGenerales:
         typeof datos.observacionesGenerales === 'string' ? datos.observacionesGenerales : '',
+      cantidadPlatos: normalizarCantidadPlatos(
+        typeof datos.cantidadPlatos === 'number' ? datos.cantidadPlatos : 1,
+      ),
       claveIdempotencia:
         typeof datos.claveIdempotencia === 'string' ? datos.claveIdempotencia : '',
       actualizadoEn: typeof datos.actualizadoEn === 'string' ? datos.actualizadoEn : '',
@@ -103,6 +117,90 @@ export function leerBorrador(): Borrador | null {
 export function borrarBorrador(): void {
   try {
     almacenamiento()?.removeItem(CLAVE_BORRADOR);
+  } catch {
+    // Sin acción.
+  }
+}
+
+function normalizarLineasAdicion(datos: unknown): LineaCarrito[] {
+  if (!Array.isArray(datos)) {
+    return [];
+  }
+
+  return datos
+    .filter(
+      (linea) =>
+        linea
+        && typeof linea.productoId === 'number'
+        && typeof linea.cantidad === 'number'
+        && typeof linea.nombre === 'string'
+        && typeof linea.precioCentavos === 'number',
+    )
+    .map((linea) => ({
+      productoId: linea.productoId,
+      nombre: linea.nombre,
+      precioCentavos: linea.precioCentavos,
+      cantidad: linea.cantidad,
+      observaciones: typeof linea.observaciones === 'string' ? linea.observaciones : '',
+    }));
+}
+
+export function crearBorradorAdicion(comandaId: string): BorradorAdicion {
+  return {
+    comandaId,
+    lineas: [],
+    claveIdempotencia: '',
+    actualizadoEn: new Date().toISOString(),
+  };
+}
+
+export function asegurarClaveAdicion(borrador: BorradorAdicion): BorradorAdicion {
+  if (borrador.claveIdempotencia) {
+    return borrador;
+  }
+
+  return {
+    ...borrador,
+    claveIdempotencia: generarClave(),
+    actualizadoEn: new Date().toISOString(),
+  };
+}
+
+export function guardarBorradorAdicion(borrador: BorradorAdicion): void {
+  try {
+    almacenamiento()?.setItem(CLAVE_BORRADOR_ADICION, JSON.stringify(borrador));
+  } catch {
+    // Si el almacenamiento está lleno o bloqueado, la app sigue operando en memoria.
+  }
+}
+
+export function leerBorradorAdicion(): BorradorAdicion | null {
+  try {
+    const crudo = almacenamiento()?.getItem(CLAVE_BORRADOR_ADICION);
+    if (!crudo) {
+      return null;
+    }
+
+    const datos = JSON.parse(crudo) as Partial<BorradorAdicion>;
+    if (typeof datos.comandaId !== 'string' || !Array.isArray(datos.lineas)) {
+      return null;
+    }
+
+    return {
+      comandaId: datos.comandaId,
+      lineas: normalizarLineasAdicion(datos.lineas),
+      claveIdempotencia:
+        typeof datos.claveIdempotencia === 'string' ? datos.claveIdempotencia : '',
+      actualizadoEn: typeof datos.actualizadoEn === 'string' ? datos.actualizadoEn : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function borrarBorradorAdicion(): void {
+  try {
+    almacenamiento()?.removeItem(CLAVE_BORRADOR_ADICION);
   } catch {
     // Sin acción.
   }
