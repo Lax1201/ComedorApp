@@ -376,6 +376,22 @@ export const api = {
     });
   },
 
+  adminSubirImagenProducto(token: string, id: number, file: File): Promise<Producto> {
+    return solicitar(`/api/admin/productos/${id}/imagen`, {
+      method: 'POST',
+      tokenAdmin: token,
+      headers: { 'Content-Type': file.type },
+      body: file,
+    });
+  },
+
+  adminEliminarImagenProducto(token: string, id: number): Promise<Producto> {
+    return solicitar(`/api/admin/productos/${id}/imagen`, {
+      method: 'DELETE',
+      tokenAdmin: token,
+    });
+  },
+
   adminPlantillas(token: string): Promise<Plantilla[]> {
     return solicitar('/api/admin/plantillas', { tokenAdmin: token });
   },

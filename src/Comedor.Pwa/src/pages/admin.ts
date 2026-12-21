@@ -82,6 +82,39 @@ function aPrecio(centavos: number): string {
   return (centavos / 100).toFixed(2);
 }
 
+function inicialesProducto(nombre: string): string {
+  const palabras = nombre.trim().split(/\s+/).filter((palabra) => palabra.length > 0);
+  if (palabras.length === 0) {
+    return '?';
+  }
+
+  const primera = palabras[0]!.charAt(0);
+  const segunda = palabras.length > 1 ? palabras[1]!.charAt(0) : '';
+  return `${primera}${segunda}`.toUpperCase();
+}
+
+function htmlMiniaturaProducto(producto?: Producto): string {
+  const nombre = producto?.nombre ?? 'Nuevo producto';
+  const imagenUrl = producto?.imagenUrl?.trim() || null;
+  return `
+    <div class="miniatura-producto" data-miniatura-producto="${producto ? producto.id : 'nuevo'}">
+      ${imagenUrl ? `<img src="${escapeHtml(imagenUrl)}" alt="${escapeHtml(nombre)}" loading="lazy" />` : ''}
+      <span class="miniatura-placeholder" ${imagenUrl ? 'hidden' : ''} aria-hidden="true">${escapeHtml(inicialesProducto(nombre))}</span>
+    </div>
+  `;
+}
+
+function leerArchivoImagen(formulario: HTMLFormElement): File | null {
+  const entrada = formulario.querySelector<HTMLInputElement>('input[type="file"][name="imagen"]');
+  return entrada?.files?.[0] ?? null;
+}
+
+function detalleError(excepcion: unknown, respaldo: string): string {
+  return excepcion instanceof ErrorApi
+    ? `${excepcion.message}${excepcion.detalle ? ` ${excepcion.detalle}` : ''}`
+    : respaldo;
+}
+
 function formatearBytes(bytes: number): string {
   if (bytes < 1024) {
     return `${bytes} B`;
@@ -399,6 +432,18 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
 
     const filas = productos.map((producto) => `
       <form class="fila-admin fila-producto" data-producto-id="${producto.id}">
+        <div class="campo-admin campo-imagen-producto">
+          <span>Imagen</span>
+          <div class="imagen-producto-controles">
+            ${htmlMiniaturaProducto(producto)}
+            <div class="imagen-producto-acciones">
+              <input type="file" name="imagen" accept="image/jpeg,image/png,image/webp" aria-label="Imagen de ${escapeHtml(producto.nombre)}" />
+              ${producto.imagenUrl
+                ? `<button type="button" class="boton-texto" data-quitar-imagen-producto="${producto.id}">Quitar imagen</button>`
+                : ''}
+            </div>
+          </div>
+        </div>
         <label class="campo-admin">
           <span>Nombre</span>
           <input name="nombre" maxlength="120" value="${escapeHtml(producto.nombre)}" required />
@@ -468,12 +513,19 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
           </label>
           <label class="campo-admin campo-corto">
             <span>Orden</span>
-            <input name="orden" type="number" min="0" max="100000" value="0" />
+            <input name="orden" type="number" min="0" max="100000" value="999" />
           </label>
           <label class="check-admin">
             <input name="activo" type="checkbox" checked />
             Activo
           </label>
+          <div class="campo-admin campo-imagen-producto">
+            <span>Imagen (JPG, PNG o WebP, máx. 2 MB)</span>
+            <div class="imagen-producto-controles">
+              ${htmlMiniaturaProducto()}
+              <input type="file" name="imagen" accept="image/jpeg,image/png,image/webp" aria-label="Imagen del nuevo producto" />
+            </div>
+          </div>
         </div>
         <button type="submit" class="boton-primario">Crear producto</button>
       </form>
@@ -847,6 +899,59 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
   }
 
   function conectarProductos(): void {
+    const conectarMiniaturas = (): void => {
+      contenedor.querySelectorAll<HTMLElement>('.miniatura-producto').forEach((miniatura) => {
+        const imagen = miniatura.querySelector<HTMLImageElement>('img');
+        const placeholder = miniatura.querySelector<HTMLElement>('.miniatura-placeholder');
+        imagen?.addEventListener('error', () => {
+          imagen.hidden = true;
+          if (placeholder) {
+            placeholder.hidden = false;
+          }
+        });
+      });
+    };
+
+    const guardarConImagen = async (
+      formulario: HTMLFormElement,
+      guardar: () => Promise<Producto>,
+      mensajeExito: string,
+      mensajeErrorImagen: string,
+    ): Promise<void> => {
+      const archivo = leerArchivoImagen(formulario);
+      let productoGuardado: Producto;
+      try {
+        productoGuardado = await guardar();
+      } catch (excepcion) {
+        manejarError(excepcion);
+        return;
+      }
+
+      let errorImagen: string | null = null;
+      if (archivo) {
+        try {
+          await api.adminSubirImagenProducto(token!, productoGuardado.id, archivo);
+        } catch (excepcion) {
+          if (excepcion instanceof ErrorApi && excepcion.estado === 401) {
+            expirarSesion();
+            return;
+          }
+
+          errorImagen = detalleError(excepcion, 'No se pudo subir la imagen.');
+        }
+      }
+
+      await recargar();
+      render();
+      if (errorImagen) {
+        toast(`${mensajeErrorImagen}: ${errorImagen}`, 'error');
+      } else {
+        toast(mensajeExito);
+      }
+    };
+
+    conectarMiniaturas();
+
     const nuevo = contenedor.querySelector<HTMLFormElement>('#nuevo-producto');
     nuevo?.addEventListener('submit', (evento) => {
       evento.preventDefault();
@@ -862,24 +967,20 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
         return;
       }
 
-      void (async () => {
-        try {
-          await api.adminCrearProducto(token!, {
-            categoriaId: datos.categoriaId,
-            nombre: datos.nombre,
-            unidad: datos.unidad,
-            precioCentavos: datos.precioCentavos!,
-            activo: datos.activo,
-            orden: datos.orden,
-            opcionesPreparacion: datos.opcionesPreparacion,
-          });
-          await recargar();
-          render();
-          toast('Producto creado.');
-        } catch (excepcion) {
-          manejarError(excepcion);
-        }
-      })();
+      void guardarConImagen(
+        nuevo,
+        () => api.adminCrearProducto(token!, {
+          categoriaId: datos.categoriaId,
+          nombre: datos.nombre,
+          unidad: datos.unidad,
+          precioCentavos: datos.precioCentavos!,
+          activo: datos.activo,
+          orden: datos.orden,
+          opcionesPreparacion: datos.opcionesPreparacion,
+        }),
+        'Producto creado.',
+        'Producto creado, pero no se pudo subir la imagen',
+      );
     });
 
     contenedor.querySelectorAll<HTMLFormElement>('[data-producto-id]').forEach((formulario) => {
@@ -897,20 +998,33 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
           return;
         }
 
+        void guardarConImagen(
+          formulario,
+          () => api.adminActualizarProducto(token!, Number(formulario.dataset.productoId), {
+            categoriaId: datos.categoriaId,
+            nombre: datos.nombre,
+            unidad: datos.unidad,
+            precioCentavos: datos.precioCentavos!,
+            activo: datos.activo,
+            orden: datos.orden,
+            opcionesPreparacion: datos.opcionesPreparacion,
+          }),
+          'Producto guardado.',
+          'Producto guardado, pero no se pudo subir la imagen',
+        );
+      });
+    });
+
+    contenedor.querySelectorAll<HTMLButtonElement>('[data-quitar-imagen-producto]').forEach((boton) => {
+      boton.addEventListener('click', () => {
+        const id = Number(boton.dataset.quitarImagenProducto);
+        boton.disabled = true;
         void (async () => {
           try {
-            await api.adminActualizarProducto(token!, Number(formulario.dataset.productoId), {
-              categoriaId: datos.categoriaId,
-              nombre: datos.nombre,
-              unidad: datos.unidad,
-              precioCentavos: datos.precioCentavos!,
-              activo: datos.activo,
-              orden: datos.orden,
-              opcionesPreparacion: datos.opcionesPreparacion,
-            });
+            await api.adminEliminarImagenProducto(token!, id);
             await recargar();
             render();
-            toast('Producto guardado.');
+            toast('Imagen eliminada.');
           } catch (excepcion) {
             manejarError(excepcion);
           }

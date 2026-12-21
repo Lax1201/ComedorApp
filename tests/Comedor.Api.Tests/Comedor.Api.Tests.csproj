@@ -25,4 +25,8 @@
     <ProjectReference Include="..\..\src\Comedor.Api\Comedor.Api.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

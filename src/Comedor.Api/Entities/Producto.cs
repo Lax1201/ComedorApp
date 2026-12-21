@@ -18,6 +18,8 @@ public sealed class Producto
 
     public int Orden { get; set; }
 
+    public string? ImagenArchivo { get; set; }
+
     /// <summary>
     /// Preparaciones obligatorias que debe elegir el cliente (por ejemplo "Revuelto").
     /// Vacío cuando el producto no requiere selección.

@@ -60,6 +60,7 @@ public sealed class ComedorDbContext : DbContext
             entidad.HasKey(p => p.Id);
             entidad.Property(p => p.Nombre).IsRequired().HasMaxLength(120);
             entidad.Property(p => p.Unidad).IsRequired().HasMaxLength(30);
+            entidad.Property(p => p.ImagenArchivo).HasMaxLength(200);
             var comparadorOpciones = new ValueComparer<List<string>>(
                 (a, b) => (a ?? new List<string>()).SequenceEqual(b ?? new List<string>()),
                 v => v.Aggregate(0, (hash, opcion) => HashCode.Combine(hash, opcion.GetHashCode(StringComparison.Ordinal))),

@@ -58,7 +58,13 @@ Write-Host "Publicación de producción completada." -ForegroundColor Green
 Write-Host "  API:    $(Join-Path $apiDestino 'Comedor.Api.exe')"
 Write-Host "  PWA:    $(Join-Path $wwwroot 'index.html')"
 Write-Host ""
-Write-Host "Siguientes pasos:" -ForegroundColor Cyan
-Write-Host "  1. Ejecute scripts\nuevo-certificado-local.ps1 como administrador (una vez)."
-Write-Host "  2. Ejecute scripts\instalar-servicio.ps1 como administrador."
-Write-Host "  3. Instale la CA y abra la PWA desde el Android con la URL HTTPS indicada."
+if (Get-Service -Name ComedorApi -ErrorAction SilentlyContinue) {
+    Write-Host "El servicio ComedorApi ya existe. Para publicar y reiniciar sin tocar certificados ejecute como administrador:" -ForegroundColor Cyan
+    Write-Host "  powershell -ExecutionPolicy Bypass -File scripts\publicar-y-reiniciar.ps1"
+}
+else {
+    Write-Host "Siguientes pasos:" -ForegroundColor Cyan
+    Write-Host "  1. Ejecute scripts\nuevo-certificado-local.ps1 como administrador (una vez)."
+    Write-Host "  2. Ejecute scripts\instalar-servicio.ps1 como administrador."
+    Write-Host "  3. Instale la CA y abra la PWA desde el Android con la URL HTTPS indicada."
+}

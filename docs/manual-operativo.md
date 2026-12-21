@@ -69,6 +69,29 @@ powershell -ExecutionPolicy Bypass -File scripts\publicar-produccion.ps1
 Requiere .NET 10, Node 24 y npm. Si la laptop no tiene Node, publique en otro equipo y copie
 `C:\Comedor\publicado` completo. El resultado queda en `C:\Comedor\publicado\api`.
 
+### 0.4.1 Actualizar una instalación ya publicada (sin reinstalar certificados)
+
+Para actualizar el sistema en la laptop del negocio y seguir usando la **misma URL HTTPS y el
+mismo certificado que ya confía el Android** (normalmente `https://NOMBRE:5081`):
+
+1. Detenga cualquier API de desarrollo (`dotnet run`) que esté usando el puerto 5080; el
+   script también avisa si el puerto está ocupado.
+2. Abra PowerShell **como administrador** y ejecute:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\publicar-y-reiniciar.ps1
+   ```
+
+El script respalda la base SQLite antes de arrancar, detiene el servicio `ComedorApi`, publica
+la API y la PWA en `C:\Comedor\publicado`, inicia el servicio y comprueba `/api/salud`. Al
+arrancar se aplican automáticamente las migraciones pendientes. **No** modifica
+`C:\ProgramData\Comedor\config` ni `certs` y **no** ejecuta `nuevo-certificado-local.ps1` ni
+`instalar-servicio.ps1`: la URL, el puerto y el certificado de Android siguen siendo los mismos.
+En Android solo cierre y vuelva a abrir la PWA (recargue si es necesario) para actualizar el
+Service Worker. Si desea probar el modo desarrollo aislado, use
+`scripts\preparar-datos-dev.ps1` y los comandos de la sección de desarrollo del `README`; ese
+modo no es el que usa el Android instalado.
+
 ### 0.5 Generar el certificado HTTPS local
 
 Como administrador:
@@ -136,7 +159,8 @@ Get-Printer | Format-Table Name, DriverName, PortName, PrinterStatus
 Los datos están en `C:\ProgramData\Comedor\`:
 
 - `comedor.db`: base de datos.
-- `backups\`: respaldos diarios.
+- `media\productos\`: fotos de productos subidas desde Administración (fuera de SQLite).
+- `backups\`: respaldos diarios de SQLite.
 - `logs\`: registros con rotación.
 - `certs\` y `config\`: certificados y configuración sensible.
 
@@ -144,24 +168,37 @@ Los datos están en `C:\ProgramData\Comedor\`:
 
 ## 2. Registrar un pedido
 
-1. En Inicio toque **PARA AQUÍ** o **PARA LLEVAR**.
-2. Escriba el **nombre del cliente**. Es obligatorio. Si el pedido es **a cuenta de crédito**,
-   marque **Cargar a crédito** y elija un cliente activo de la lista autorizada; la app rellena el
-   nombre oficial y no permite escribir un nombre libre para crédito.
-3. Use las categorías como filtros y toque los productos para agregarlos.
-   Si el producto tiene **opciones de preparación**, la app pide elegir una antes de agregarlo
-   (por ejemplo, huevos revueltos o enteros). Sin elegir una opción no se agrega la línea.
-4. Puede usar un **plato rápido**; sus componentes se agregan como productos individuales.
-   Si un componente tiene opciones de preparación, se piden en orden. **Cancelar** cancela
-   todo el plato rápido y no agrega ninguno de sus componentes.
-5. La **orden actual** se mantiene visible arriba en móvil (o a la derecha en escritorio).
-   La preparación elegida aparece debajo del producto en la orden y se imprime bajo la línea
-   del ticket de cocina. Ajuste cantidades con − / +; al bajar de 1 a 0 el artículo se elimina.
+1. Gire el teléfono Android a **horizontal**; la PWA instalada se bloquea en horizontal. En
+   Inicio toque **PARA AQUÍ** o **PARA LLEVAR**.
+2. En la cabecera compacta escriba el **nombre del cliente**. Es obligatorio. Si el pedido es
+   **a cuenta de crédito**, marque **Cargar a crédito** y elija un cliente activo de la lista
+   autorizada; la app rellena el nombre oficial y no permite escribir un nombre libre para
+   crédito.
+3. Use los filtros horizontales **Todos**, las categorías reales (**Comidas, Cafés, Lácteos,
+   Extras, Bebidas**) o **Rápidos** y toque las tarjetas de producto para agregarlas. La
+   cuadrícula muestra primero los productos según su campo **Orden** (prioridad manual de
+   popularidad) y tiene scroll vertical propio; cada tarjeta muestra foto o iniciales, nombre
+   (máximo 2 líneas) y, si aplica, **Elegir preparación**. El precio no aparece en la tarjeta:
+   se consulta en el panel derecho de la orden, el detalle y los tickets. La tarjeta se resalta
+   y muestra un número cuando el producto ya está en la orden. Si el producto tiene **opciones
+   de preparación**, la app pide elegir una antes de agregarlo (por ejemplo, huevos revueltos o
+   enteros). Sin elegir una opción no se agrega la línea.
+4. En **Rápidos** los platos rápidos aparecen como tarjetas dentro de la misma cuadrícula; sus
+   componentes se agregan como productos individuales. Si un componente tiene opciones de
+   preparación, se piden en orden. **Cancelar** cancela todo el plato rápido y no agrega ninguno
+   de sus componentes.
+5. La **orden actual** queda fija a la derecha con scroll propio; solo el catálogo y el carrito
+   se desplazan, sin recorrer toda la página. En vertical se mantiene el panel superior como
+   respaldo. La preparación elegida aparece debajo del producto en la orden y se imprime bajo la
+   línea del ticket de cocina. Ajuste cantidades con − / +; al bajar de 1 a 0 el artículo se elimina.
    Use **Platos: − 1 +** para pedir varios platos iguales: el total y el empaque se multiplican;
    el ticket muestra `*** N PLATOS IGUALES ***` y la cantidad por plato.
 6. Revise el **Total** en el pie del panel y toque **Confirmar pedido** una sola vez.
    Los pedidos **PARA LLEVAR** incluyen automáticamente **C$ 5.00 de empaque por plato**: el panel
    muestra `Empaque +C$ 5.00` o `Empaque (3 × C$ 5.00)` y el ticket y el detalle lo desglosan.
+   El producto de catálogo **Empaque** quedó **desactivado** (movido a Extras, orden 999) para
+   conservar el historial; el cargo automático de empaque para llevar sigue vigente y no depende
+   de ese producto.
    El botón se deshabilita mientras envía. El selector **Comer aquí / Para llevar** de la parte
    superior permite cambiar el tipo antes de confirmar.
 7. Si falta el nombre, la app lo avisa y lleva el foco al campo correspondiente.
@@ -319,6 +356,58 @@ pedir PIN.
 
 ---
 
+## 4.3. Catálogo, fotos de productos y uso en Android horizontal
+
+### Catálogo reorganizado
+
+- Las categorías activas son **Comidas, Cafés, Lácteos, Extras y Bebidas**, en ese orden. El
+  catálogo se muestra primero por popularidad global (**Gallopinto** primero) y luego por
+  categoría y nombre.
+- **Empaque** quedó en **Extras**, **inactivo** y con orden 999: no aparece en el catálogo ni se
+  puede vender, pero se conserva porque tiene historial en comandas anteriores. No lo reactive;
+  el empaque para llevar se sigue cobrando automáticamente en pedidos `PARA LLEVAR`.
+
+### Subir, reemplazar o quitar fotos (desde la laptop)
+
+1. En la laptop abra la PWA y entre a **Administración** con el PIN.
+2. En la pestaña **Productos**, cada producto existente muestra una miniatura o, si no tiene
+   foto, un recuadro con sus iniciales. El formulario **Nuevo producto** también tiene un
+   selector de imagen.
+3. Toque **Seleccionar archivo** en la fila del producto (o en Nuevo producto) y elija una
+   imagen **JPG, PNG o WebP** de hasta **2 MB**.
+4. Toque **Guardar** (o **Crear producto**). La app guarda primero los datos del producto y
+   después sube la imagen; si la imagen falla, el producto queda guardado y se muestra un aviso
+   claro para corregir el archivo.
+5. Para **reemplazar** una foto, seleccione otra imagen en la misma fila y vuelva a guardar: el
+   archivo anterior se elimina automáticamente.
+6. Para **quitar** la foto, use el botón **Quitar imagen** de la fila del producto. El campo
+   queda vacío y en el teléfono se vuelve a mostrar el placeholder con iniciales.
+- Las fotos se guardan en `C:\ProgramData\Comedor\media\productos` con nombre generado; no se
+  guardan dentro de SQLite. El teléfono las descarga desde `/media/productos/...` y las conserva
+  en caché hasta 30 días, por lo que un cambio de foto puede tardar en reflejarse si no se
+  recarga la pantalla o se borra la caché del sitio.
+- Si falta una foto, el archivo no carga o el producto es nuevo sin imagen, la tarjeta muestra
+  automáticamente un **placeholder con las iniciales**; no bloquea el pedido. Si desea
+  recuperarla, suba la imagen de nuevo desde Administración.
+
+### Uso en el teléfono Android girado
+
+- La PWA instalada usa orientación **horizontal** (`landscape`). Gire el teléfono; en la
+  primera apertura después de actualizar puede ser necesario cerrar y volver a abrir la app para
+  que el manifest nuevo aplique.
+- En horizontal verá la cabecera compacta (volver, **Comer aquí / Para llevar**, nombre,
+  **Cargar a crédito** y aviso de borrador), la fila de filtros **Todos / categorías / Rápidos**,
+  la cuadrícula de tarjetas a la izquierda y el panel de la orden fijo a la derecha.
+- Cada tarjeta de producto muestra su foto completa (o el placeholder de iniciales) y el nombre
+  debajo, sin precio; el precio y el total están en el panel derecho. Las filas de la cuadrícula
+  miden el alto real de la tarjeta y la cuadrícula tiene scroll vertical interno.
+- Desplace solo la cuadrícula de productos y la lista de la orden; la página completa no debe
+  hacer scroll. En teléfonos horizontales el pie del panel apila el resumen/empaque y el botón
+  **Confirmar pedido** para que el total nunca se solape con el botón, incluso con montos largos.
+  Si usa el teléfono en vertical, se mantiene el diseño de respaldo con el panel de orden arriba.
+
+---
+
 ## 5. Administración con PIN
 
 En Inicio, enlace **Administración**.
@@ -328,9 +417,11 @@ En Inicio, enlace **Administración**.
 - Tras 5 intentos fallidos, la administración bloquea nuevos intentos durante 5 minutos.
 - La sesión dura 30 minutos y se cierra al tocar **Salir** o al expirar.
 - Secciones:
-  - **Productos:** crear, cambiar nombre, categoría, unidad, precio, orden, activo/inactivo y
+  - **Productos:** crear, cambiar nombre, categoría, unidad, precio, orden, activo/inactivo,
     **opciones de preparación** (separadas por coma, máximo 12 opciones de 40 caracteres cada
-    una). Si el producto tiene opciones, el pedido exige elegir una. Un producto nunca se
+    una) e **imagen** (JPG, PNG o WebP, máximo 2 MB; se sube después de guardar y se puede
+    reemplazar o quitar con **Quitar imagen**). El orden por defecto de un producto nuevo es
+    `999`. Si el producto tiene opciones, el pedido exige elegir una. Un producto nunca se
     elimina físicamente.
   - **Categorías:** crear, editar, activar/desactivar o eliminar si no tiene productos.
   - **Platos rápidos:** crear/editar plantillas con productos y cantidades; activar/desactivar.
@@ -357,6 +448,31 @@ powershell -ExecutionPolicy Bypass -File scripts\respaldar.ps1
 
 Se pedirá el PIN. En HTTPS, la CA debe estar instalada en Windows; si hay problemas de
 certificado, use `-Url http://127.0.0.1:5080` desde la propia laptop.
+
+Para actualizar una instalación existente desde el repositorio sin tocar certificados:
+`git pull --ff-only origin main` en la carpeta del repo del servidor y luego
+`scripts\publicar-y-reiniciar.ps1` como administrador (respalda la BD, publica, reinicia y
+verifica salud). Las migraciones pendientes se aplican solas al arrancar.
+
+Para reemplazar intencionalmente la base de una instalación por el fixture completo de
+pruebas (38 productos, 37 activos y Empaque inactivo; 209 comandas), use como administrador
+`scripts\restaurar.ps1 -Archivo "...\tests\Comedor.Api.Tests\Fixtures\comedor-20261220.db" -Force`;
+se guarda una copia previa en `backups\antes-restaurar-<fecha>` y se reemplazan los datos
+actuales.
+
+**Importante — fotos de productos:** los respaldos automáticos y `scripts\respaldar.ps1`
+respaldan la base SQLite (`comedor.db`), **no** la carpeta de imágenes. Copie aparte
+`C:\ProgramData\Comedor\media` (por ejemplo, a un USB o carpeta de red) con la misma frecuencia
+que los respaldos de la base. Para respaldarla manualmente:
+
+```powershell
+$destino = "C:\ProgramData\Comedor\backups\media-$(Get-Date -Format yyyyMMdd-HHmmss)"
+New-Item -ItemType Directory -Path $destino -Force
+Copy-Item -Path "C:\ProgramData\Comedor\media\*" -Destination $destino -Recurse -Force
+```
+
+Si restaura la base en otro equipo o tras formatear, copie también la carpeta `media` para
+recuperar las fotos; si faltan, los productos usarán el placeholder de iniciales.
 
 ### Restaurar
 
@@ -454,6 +570,9 @@ powershell -ExecutionPolicy Bypass -File scripts\instalar-servicio.ps1
 | El reporte no sale | Revisar la impresora y la cola; la solicitud se registra como trabajo de impresión. |
 | La laptop se reinició | Iniciar sesión/servicio; revisar trabajos `RESULTADO_INCIERTO`. |
 | No se puede entrar a Administración | PIN correcto; tras 5 fallos esperar 5 minutos; sesión de 30 minutos. |
+| Una foto no aparece en el teléfono | La tarjeta muestra el placeholder de iniciales; verifique el archivo en Administración, recargue la PWA (la caché de `/media` dura hasta 30 días) o vuelva a subir la imagen. |
+| La PWA sigue en vertical o con diseño viejo | Cierre y vuelva a abrir la PWA o recargue en Chrome; verifique que el manifest actualizado tenga orientación horizontal. |
+| No aparece el producto Empaque en el catálogo | Es correcto: quedó inactivo en Extras para conservar historial; el cargo automático de empaque para llevar sigue funcionando. |
 
 Logs:
 
@@ -472,6 +591,16 @@ Marque y anote resultados:
 - [ ] Instalar la PWA en la pantalla de inicio del Android.
 - [ ] Confirmar que el nombre local (DNS del router) y/o la IP reservada funcionan desde el Android.
 - [ ] Registrar y **imprimir un pedido real desde la PWA**; verificar tildes, ñ, corte y total.
+- [ ] Girar el Android a horizontal y comprobar que la PWA queda bloqueada en horizontal, que la
+      cabecera es compacta, que la cuadrícula muestra primero los populares con foto/placeholder
+      y que el panel de orden queda a la derecha con scroll interno.
+- [ ] Probar los filtros **Todos**, una categoría y **Rápidos**; agregar un plato rápido con un
+      componente con preparación y cancelar para confirmar que no agrega componentes.
+- [ ] Subir una foto desde Administración en la laptop, verla en la tarjeta del teléfono,
+      reemplazarla, quitarla y confirmar que aparece el placeholder de iniciales.
+- [ ] Verificar que **Empaque** no aparece en el catálogo y que un pedido `PARA LLEVAR` sigue
+      cobrando automáticamente el empaque.
+- [ ] Copiar `C:\ProgramData\Comedor\media` aparte y comprobar que las fotos se conservan.
 - [ ] Elegir un producto con **opciones de preparación**, comprobar el modal táctil, que no abra
       el teclado y que la opción aparezca en la orden y bajo la línea del ticket de cocina.
 - [ ] Intentar un **plato rápido con un componente que tenga opciones**, cancelar el modal y

@@ -485,3 +485,16 @@ $RECYCLE.BIN/
 src/Comedor.Pwa/dist/
 src/Comedor.Pwa/dev-dist/
 src/Comedor.Pwa/.vite/
+
+# Copias locales de bases de datos y respaldos (el fixture saneado sí se versiona)
+backups/
+comedor-????????-??????-???.db
+*.db.bak
+*.db.bak-*
+*.db-wal
+*.db-shm
+
+# Certificados y configuración local que no deben subirse al repositorio
+ca-comedor.cer
+ca-comedor.pem
+https.json

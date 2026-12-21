@@ -17,6 +17,7 @@ public sealed class RutasComedor
                 ? Path.Combine(DirectorioDatos, "config")
                 : opciones.ConfigDirectory);
         DirectorioVolcados = Path.Combine(DirectorioDatos, "print-dumps");
+        DirectorioImagenesProductos = Path.Combine(DirectorioDatos, "media", "productos");
     }
 
     public string DirectorioDatos { get; }
@@ -33,6 +34,8 @@ public sealed class RutasComedor
 
     public string DirectorioVolcados { get; }
 
+    public string DirectorioImagenesProductos { get; }
+
     public void CrearDirectorios()
     {
         Directory.CreateDirectory(DirectorioDatos);
@@ -41,6 +44,7 @@ public sealed class RutasComedor
         Directory.CreateDirectory(DirectorioCertificados);
         Directory.CreateDirectory(DirectorioConfig);
         Directory.CreateDirectory(DirectorioVolcados);
+        Directory.CreateDirectory(DirectorioImagenesProductos);
     }
 
     public string? ObtenerUltimoRespaldo()

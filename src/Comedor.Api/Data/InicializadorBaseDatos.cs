@@ -74,7 +74,8 @@ public sealed class InicializadorBaseDatos
             return;
         }
 
-        if (await _db.Categorias.AnyAsync(ct))
+        if (await _db.Productos.AnyAsync(ct)
+            || await _db.Categorias.AnyAsync(c => c.Nombre.StartsWith("DEMO"), ct))
         {
             return;
         }

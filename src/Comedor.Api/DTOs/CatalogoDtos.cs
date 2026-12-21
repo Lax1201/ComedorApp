@@ -11,7 +11,8 @@ public sealed record ProductoDto(
     long PrecioCentavos,
     bool Activo,
     int Orden,
-    IReadOnlyList<string> OpcionesPreparacion);
+    IReadOnlyList<string> OpcionesPreparacion,
+    string? ImagenUrl = null);
 
 public sealed record ComponentePlantillaDto(
     int ProductoId,

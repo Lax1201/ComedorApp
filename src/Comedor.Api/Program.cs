@@ -152,6 +152,7 @@ builder.Services.AddSingleton<PrintTestService>();
 builder.Services.AddScoped<ComandaService>();
 builder.Services.AddScoped<CreditosService>();
 builder.Services.AddScoped<GastosService>();
+builder.Services.AddScoped<ProductosImagenService>();
 builder.Services.AddScoped<ReporteService>();
 builder.Services.AddScoped<PrintJobProcessor>();
 builder.Services.AddScoped<TicketPreviewService>();
@@ -225,6 +226,7 @@ app.MapGastosEndpoints();
 app.MapReportesEndpoints();
 app.MapImpresionEndpoints(app.Configuration.GetValue<bool>("Printing:EnableTestEndpoints"));
 app.MapAdminEndpoints();
+app.MapMediaEndpoints();
 
 app.Map(
     "/api/{**resto}",

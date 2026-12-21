@@ -1,5 +1,6 @@
 using Comedor.Api.Data;
 using Comedor.Api.DTOs;
+using Comedor.Api.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace Comedor.Api.Endpoints;
@@ -43,8 +44,8 @@ public static class CatalogoEndpoints
                 }
 
                 var productos = await consulta
-                    .OrderBy(p => p.Categoria!.Orden)
-                    .ThenBy(p => p.Orden)
+                    .OrderBy(p => p.Orden)
+                    .ThenBy(p => p.Categoria!.Orden)
                     .ThenBy(p => p.Nombre)
                     .ToListAsync(ct);
 
@@ -58,7 +59,8 @@ public static class CatalogoEndpoints
                         p.PrecioCentavos,
                         p.Activo,
                         p.Orden,
-                        p.OpcionesPreparacion))
+                        p.OpcionesPreparacion,
+                        ProductosImagenService.ObtenerImagenUrl(p.ImagenArchivo)))
                     .ToArray());
             });
 

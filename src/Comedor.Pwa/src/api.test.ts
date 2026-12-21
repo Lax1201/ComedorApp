@@ -150,6 +150,63 @@ describe('api', () => {
     }
   });
 
+  it('sube una imagen de producto como body binario con token y content-type', async () => {
+    const producto = {
+      id: 7,
+      categoriaId: 1,
+      categoriaNombre: 'Bebidas',
+      nombre: 'Café',
+      unidad: 'taza',
+      precioCentavos: 1500,
+      activo: true,
+      orden: 10,
+      opcionesPreparacion: [],
+      imagenUrl: '/media/productos/0123456789abcdef0123456789abcdef.png',
+    };
+    const fetchMock = vi.fn().mockResolvedValue(respuesta(200, producto));
+    vi.stubGlobal('fetch', fetchMock);
+    const archivo = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'foto.png', {
+      type: 'image/png',
+    });
+
+    const resultado = await api.adminSubirImagenProducto('token-admin', 7, archivo);
+
+    expect(resultado.imagenUrl).toBe(producto.imagenUrl);
+    const llamada = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(llamada[0]).toBe('/api/admin/productos/7/imagen');
+    expect(llamada[1].method).toBe('POST');
+    expect(llamada[1].body).toBe(archivo);
+    const cabeceras = new Headers(llamada[1].headers);
+    expect(cabeceras.get('Content-Type')).toBe('image/png');
+    expect(cabeceras.get('X-Comedor-Token')).toBe('token-admin');
+  });
+
+  it('quita la imagen de un producto con DELETE autenticado', async () => {
+    const producto = {
+      id: 7,
+      categoriaId: 1,
+      categoriaNombre: 'Bebidas',
+      nombre: 'Café',
+      unidad: 'taza',
+      precioCentavos: 1500,
+      activo: true,
+      orden: 10,
+      opcionesPreparacion: [],
+      imagenUrl: null,
+    };
+    const fetchMock = vi.fn().mockResolvedValue(respuesta(200, producto));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const resultado = await api.adminEliminarImagenProducto('token-admin', 7);
+
+    expect(resultado.imagenUrl).toBeNull();
+    const llamada = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(llamada[0]).toBe('/api/admin/productos/7/imagen');
+    expect(llamada[1].method).toBe('DELETE');
+    const cabeceras = new Headers(llamada[1].headers);
+    expect(cabeceras.get('X-Comedor-Token')).toBe('token-admin');
+  });
+
   it('consulta la comanda y el reporte con los parámetros esperados', async () => {
     const fetchMock = vi
       .fn()

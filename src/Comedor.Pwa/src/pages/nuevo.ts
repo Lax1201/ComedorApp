@@ -46,6 +46,19 @@ import {
   mostrarVistaPreviaTicket,
 } from '../vistaPreviaTicket';
 
+type FiltroCatalogo = 'todos' | 'rapidos' | number;
+
+function inicialesProducto(nombre: string): string {
+  const palabras = nombre.trim().split(/\s+/).filter((palabra) => palabra.length > 0);
+  if (palabras.length === 0) {
+    return '?';
+  }
+
+  const primera = palabras[0]!.charAt(0);
+  const segunda = palabras.length > 1 ? palabras[1]!.charAt(0) : '';
+  return `${primera}${segunda}`.toUpperCase();
+}
+
 interface EstadoNuevo {
   tipo: TipoPedido;
   nombreCliente: string;
@@ -58,7 +71,7 @@ interface EstadoNuevo {
   clientesCredito: ClienteCredito[];
   cargarCredito: boolean;
   clienteCreditoId: number | null;
-  categoriaActiva: number | null;
+  filtroActivo: FiltroCatalogo;
   resultado: ComandaResumen | null;
   resultadoAdicion: AdicionRespuesta | null;
   estadoImpresionAdicion: EstadoImpresion | null;
@@ -90,7 +103,7 @@ export async function renderNuevo(
     clientesCredito: [],
     cargarCredito: false,
     clienteCreditoId: null,
-    categoriaActiva: null,
+    filtroActivo: 'todos',
     resultado: null,
     resultadoAdicion: null,
     estadoImpresionAdicion: null,
@@ -301,95 +314,78 @@ export async function renderNuevo(
       ? String(estado.comandaAdicion.numeroDiario).padStart(3, '0')
       : '';
 
-    const categoriasHtml = [
-      `<button type="button" class="chip ${estado.categoriaActiva === null ? 'chip-activo' : ''}" data-categoria="todas">Todas</button>`,
+    const filtrosHtml = [
+      `<button type="button" class="chip ${estado.filtroActivo === 'todos' ? 'chip-activo' : ''}" data-categoria="todos" data-filtro="todos">Todos</button>`,
       ...estado.categorias.map(
-        (categoria) => `<button type="button" class="chip ${estado.categoriaActiva === categoria.id ? 'chip-activo' : ''}" data-categoria="${categoria.id}">${escapeHtml(categoria.nombre)}</button>`,
+        (categoria) => `<button type="button" class="chip ${estado.filtroActivo === categoria.id ? 'chip-activo' : ''}" data-categoria="${categoria.id}" data-filtro="${categoria.id}">${escapeHtml(categoria.nombre)}</button>`,
       ),
+      `<button type="button" class="chip chip-rapidos ${estado.filtroActivo === 'rapidos' ? 'chip-activo' : ''}" data-categoria="rapidos" data-filtro="rapidos">Rápidos</button>`,
     ].join('');
 
-    const plantillasHtml = estado.plantillas.length === 0
-      ? ''
-      : `<section class="bloque">
-           <div class="titulo-bloque">
-             <h2>Platos rápidos</h2>
-             <small>Se agregan como productos individuales</small>
-           </div>
-           <div class="lista-plantillas">
-             ${estado.plantillas.map((plantilla) => `
-               <button type="button" class="tarjeta-plantilla" data-plantilla="${plantilla.id}">
-                 <strong>${escapeHtml(plantilla.nombre)}</strong>
-                 <span>${escapeHtml(plantilla.componentes.map((c) => `${c.cantidad} × ${c.nombreProducto}`).join(' · '))}</span>
-                 <b>${formatearCordobas(plantilla.precioTotalCentavos)}</b>
-               </button>
-             `).join('')}
-           </div>
-         </section>`;
+    const tituloPedido = esAdicion && estado.comandaAdicion
+      ? `Agregar a Comanda #${numeroComandaAdicion} (${escapeHtml(estado.comandaAdicion.nombreCliente)})`
+      : 'Nuevo pedido';
+
+    const controlesCabecera = esAdicion
+      ? `<div class="adicion-destino adicion-destino-compacto">
+           <span class="badge estado-proceso">${escapeHtml(etiquetaTipo(estado.tipo))}</span>
+           <span class="adicion-destino-texto">Comanda #${numeroComandaAdicion} · ${escapeHtml(estado.comandaAdicion?.nombreCliente ?? '')}</span>
+           <small>Los productos nuevos se enviarán a cocina como una adición. No se modifica lo ya enviado.</small>
+         </div>`
+      : `<div class="selector-tipo-pedido" role="group" aria-label="Tipo de pedido">
+           <button type="button" class="chip ${estado.tipo === 'PARA_AQUI' ? 'chip-activo' : ''}" data-tipo-pedido="PARA_AQUI">Comer aquí</button>
+           <button type="button" class="chip ${estado.tipo === 'PARA_LLEVAR' ? 'chip-activo' : ''}" data-tipo-pedido="PARA_LLEVAR">Para llevar</button>
+         </div>
+         <label class="campo campo-nombre-pedido">
+           <span class="pedido-campo-etiqueta">Nombre del cliente *</span>
+           <input id="nombre-cliente" type="text" maxlength="80" autocomplete="off" placeholder="Nombre del cliente *" aria-label="Nombre del cliente *" value="${escapeHtml(estado.nombreCliente)}" ${estado.cargarCredito ? 'readonly' : ''} />
+         </label>
+         ${estado.clientesCredito.length > 0
+           ? `<div class="credito-pedido">
+                <label class="check-admin">
+                  <input name="cargar-credito" id="cargar-credito" type="checkbox" ${estado.cargarCredito ? 'checked' : ''} />
+                  <span>Cargar a crédito</span>
+                </label>
+                ${estado.cargarCredito
+                  ? `<label class="campo campo-cliente-credito">
+                       <span class="pedido-campo-etiqueta">Cliente con crédito *</span>
+                       <select id="cliente-credito" required aria-label="Cliente con crédito *">
+                         <option value="">Seleccione un cliente...</option>
+                         ${estado.clientesCredito.map((cliente) => `<option value="${cliente.id}" ${cliente.id === estado.clienteCreditoId ? 'selected' : ''}>${escapeHtml(cliente.nombre)}</option>`).join('')}
+                       </select>
+                     </label>`
+                  : ''}
+              </div>`
+           : ''}`;
 
     contenedor.innerHTML = `
       <section class="pagina-pedido pedido-unificado">
-        <div class="barra-pagina">
+        <header class="pedido-cabecera">
           <a class="boton-volver" href="${esAdicion && estado.comandaAdicion ? `#/ordenes/${encodeURIComponent(estado.comandaAdicion.id)}` : '#/'}" aria-label="Volver">←</a>
-          <div>
+          <div class="pedido-cabecera-titulo">
             <p class="etiqueta-superior" id="etiqueta-tipo-pedido">${esAdicion ? 'Adición a comanda' : escapeHtml(etiquetaTipo(estado.tipo))}</p>
-            <h1>${esAdicion && estado.comandaAdicion
-              ? `Agregar a Comanda #${numeroComandaAdicion} (${escapeHtml(estado.comandaAdicion.nombreCliente)})`
-              : 'Nuevo pedido'}</h1>
+            <h1>${tituloPedido}</h1>
           </div>
-        </div>
-
-        ${esAdicion
-          ? `<div class="adicion-destino">
-               <span class="badge estado-proceso">${escapeHtml(etiquetaTipo(estado.tipo))}</span>
-               <small>Los productos nuevos se enviarán a cocina como una adición. No se modifica lo ya enviado.</small>
-             </div>`
-          : `<div class="selector-tipo-pedido" role="group" aria-label="Tipo de pedido">
-               <button type="button" class="chip ${estado.tipo === 'PARA_AQUI' ? 'chip-activo' : ''}" data-tipo-pedido="PARA_AQUI">Comer aquí</button>
-               <button type="button" class="chip ${estado.tipo === 'PARA_LLEVAR' ? 'chip-activo' : ''}" data-tipo-pedido="PARA_LLEVAR">Para llevar</button>
-             </div>`}
-
-        ${estado.borradorRecuperado
-          ? `<div class="banner-borrador" id="banner-borrador">
-               <div><strong>Borrador recuperado</strong><p>Puede continuar donde lo dejó.</p></div>
-               <button type="button" class="boton-texto" id="descartar-borrador">Descartar</button>
-             </div>`
-          : ''}
+          <div class="pedido-cabecera-controles">
+            ${controlesCabecera}
+            ${estado.borradorRecuperado
+              ? `<div class="banner-borrador" id="banner-borrador">
+                   <div><strong>Borrador recuperado</strong><p>Puede continuar donde lo dejó.</p></div>
+                   <button type="button" class="boton-texto" id="descartar-borrador">Descartar</button>
+                 </div>`
+              : ''}
+          </div>
+        </header>
 
         <div class="pedido-grid">
           <div class="pedido-columna-catalogo">
-            ${esAdicion
-              ? ''
-              : `<label class="campo">
-                   <span>Nombre del cliente *</span>
-                   <input id="nombre-cliente" type="text" maxlength="80" autocomplete="off" placeholder="Nombre" value="${escapeHtml(estado.nombreCliente)}" ${estado.cargarCredito ? 'readonly' : ''} />
-                 </label>
-                 ${estado.clientesCredito.length > 0
-                   ? `<div class="credito-pedido">
-                        <label class="check-admin">
-                          <input name="cargar-credito" id="cargar-credito" type="checkbox" ${estado.cargarCredito ? 'checked' : ''} />
-                          Cargar a crédito
-                        </label>
-                        ${estado.cargarCredito
-                          ? `<label class="campo">
-                               <span>Cliente con crédito *</span>
-                               <select id="cliente-credito" required>
-                                 <option value="">Seleccione un cliente...</option>
-                                 ${estado.clientesCredito.map((cliente) => `<option value="${cliente.id}" ${cliente.id === estado.clienteCreditoId ? 'selected' : ''}>${escapeHtml(cliente.nombre)}</option>`).join('')}
-                               </select>
-                             </label>`
-                          : ''}
-                      </div>`
-                   : ''}`}
-
-            ${plantillasHtml}
-
-            <section class="bloque">
-              <div class="titulo-bloque">
+            <section class="bloque bloque-catalogo">
+              <div class="titulo-bloque titulo-bloque-catalogo">
                 <h2>Productos</h2>
-                <small>Toque una fila para agregar</small>
+                <small>Toque una tarjeta para agregar</small>
               </div>
-              <div class="fila-chips" id="chips-categorias">${categoriasHtml}</div>
-              <div class="lista-productos-pedido" id="lista-productos-pedido"></div>
+              <div class="fila-chips" id="chips-categorias" role="tablist" aria-label="Filtros de productos">${filtrosHtml}</div>
+              <div class="lista-productos-pedido cuadricula-productos" id="lista-productos-pedido"></div>
             </section>
           </div>
 
@@ -450,21 +446,12 @@ export async function renderNuevo(
       renderFormulario();
     });
 
-    contenedor.querySelectorAll<HTMLButtonElement>('[data-categoria]').forEach((boton) => {
+    contenedor.querySelectorAll<HTMLButtonElement>('[data-filtro]').forEach((boton) => {
       boton.addEventListener('click', () => {
-        const valor = boton.dataset.categoria;
-        estado.categoriaActiva = valor === 'todas' ? null : Number(valor);
+        const valor = boton.dataset.filtro ?? 'todos';
+        estado.filtroActivo = valor === 'todos' || valor === 'rapidos' ? valor : Number(valor);
         actualizarChips();
         renderProductos();
-      });
-    });
-
-    contenedor.querySelectorAll<HTMLButtonElement>('[data-plantilla]').forEach((boton) => {
-      boton.addEventListener('click', () => {
-        const plantilla = estado.plantillas.find((p) => p.id === Number(boton.dataset.plantilla));
-        if (plantilla) {
-          void agregarPlantilla(plantilla);
-        }
       });
     });
 
@@ -537,12 +524,14 @@ export async function renderNuevo(
   }
 
   function actualizarChips(): void {
-    contenedor.querySelectorAll<HTMLButtonElement>('[data-categoria]').forEach((boton) => {
-      const valor = boton.dataset.categoria;
-      const activa = valor === 'todas'
-        ? estado.categoriaActiva === null
-        : estado.categoriaActiva === Number(valor);
-      boton.classList.toggle('chip-activo', activa);
+    contenedor.querySelectorAll<HTMLButtonElement>('[data-filtro]').forEach((boton) => {
+      const valor = boton.dataset.filtro ?? 'todos';
+      const activo = valor === 'todos'
+        ? estado.filtroActivo === 'todos'
+        : valor === 'rapidos'
+          ? estado.filtroActivo === 'rapidos'
+          : estado.filtroActivo === Number(valor);
+      boton.classList.toggle('chip-activo', activo);
     });
   }
 
@@ -552,29 +541,50 @@ export async function renderNuevo(
       return;
     }
 
-    const visibles = estado.categoriaActiva === null
+    if (estado.filtroActivo === 'rapidos') {
+      renderPlantillasRapidas(lista);
+      return;
+    }
+
+    const visibles = estado.filtroActivo === 'todos'
       ? estado.productos
-      : estado.productos.filter((producto) => producto.categoriaId === estado.categoriaActiva);
+      : estado.productos.filter((producto) => producto.categoriaId === estado.filtroActivo);
 
     if (visibles.length === 0) {
       lista.innerHTML = '<p class="texto-suave">No hay productos activos en esta categoría.</p>';
       return;
     }
 
-    lista.innerHTML = visibles.map((producto) => `
-      <button type="button" class="producto-fila" data-producto="${producto.id}" aria-label="Agregar ${escapeHtml(producto.nombre)}">
-        <span class="producto-fila-info">
-          <strong>${escapeHtml(producto.nombre)}</strong>
-          <small>
-            ${escapeHtml(producto.unidad)}${(producto.opcionesPreparacion ?? []).length > 0 ? ' · Elegir preparación' : ''}
-          </small>
-        </span>
-        <span class="producto-fila-cantidad" data-cantidad-producto="${producto.id}" aria-live="polite"></span>
-        <span class="producto-fila-agregar" aria-hidden="true">+</span>
-      </button>
-    `).join('');
+    lista.innerHTML = visibles.map((producto) => {
+      const imagenUrl = producto.imagenUrl?.trim() ? producto.imagenUrl.trim() : null;
+      const iniciales = inicialesProducto(producto.nombre);
+      const tienePreparacion = (producto.opcionesPreparacion ?? []).length > 0;
+      return `
+        <button type="button" class="producto-tarjeta" data-producto="${producto.id}" aria-label="Agregar ${escapeHtml(producto.nombre)}">
+          <span class="producto-tarjeta-imagen">
+            ${imagenUrl ? `<img src="${escapeHtml(imagenUrl)}" alt="" decoding="async" />` : ''}
+            <span class="producto-tarjeta-placeholder" ${imagenUrl ? 'hidden' : ''} aria-hidden="true">${escapeHtml(iniciales)}</span>
+          </span>
+          <span class="producto-tarjeta-cantidad" data-cantidad-producto="${producto.id}" aria-live="polite"></span>
+          <span class="producto-tarjeta-cuerpo">
+            <strong class="producto-tarjeta-nombre">${escapeHtml(producto.nombre)}</strong>
+            ${tienePreparacion ? '<span class="producto-tarjeta-preparacion">Elegir preparación</span>' : ''}
+          </span>
+        </button>
+      `;
+    }).join('');
 
-    lista.querySelectorAll<HTMLButtonElement>('[data-producto]').forEach((boton) => {
+    lista.querySelectorAll<HTMLButtonElement>('.producto-tarjeta').forEach((boton) => {
+      const imagen = boton.querySelector<HTMLImageElement>('img');
+      const placeholder = boton.querySelector<HTMLElement>('.producto-tarjeta-placeholder');
+      imagen?.addEventListener('error', () => {
+        imagen.hidden = true;
+        if (placeholder) {
+          placeholder.hidden = false;
+        }
+
+        boton.classList.add('producto-tarjeta-sin-imagen');
+      });
       boton.addEventListener('click', () => {
         const producto = estado.productos.find((p) => p.id === Number(boton.dataset.producto));
         if (producto) {
@@ -584,6 +594,31 @@ export async function renderNuevo(
     });
 
     actualizarCantidadesProductos();
+  }
+
+  function renderPlantillasRapidas(lista: HTMLElement): void {
+    if (estado.plantillas.length === 0) {
+      lista.innerHTML = '<p class="texto-suave">No hay platos rápidos configurados.</p>';
+      return;
+    }
+
+    lista.innerHTML = estado.plantillas.map((plantilla) => `
+      <button type="button" class="tarjeta-plantilla producto-tarjeta-rapida" data-plantilla="${plantilla.id}">
+        <span class="producto-tarjeta-rapida-etiqueta">Rápido</span>
+        <strong>${escapeHtml(plantilla.nombre)}</strong>
+        <span>${escapeHtml(plantilla.componentes.map((c) => `${c.cantidad} × ${c.nombreProducto}`).join(' · '))}</span>
+        <b>${formatearCordobas(plantilla.precioTotalCentavos)}</b>
+      </button>
+    `).join('');
+
+    lista.querySelectorAll<HTMLButtonElement>('[data-plantilla]').forEach((boton) => {
+      boton.addEventListener('click', () => {
+        const plantilla = estado.plantillas.find((p) => p.id === Number(boton.dataset.plantilla));
+        if (plantilla) {
+          void agregarPlantilla(plantilla);
+        }
+      });
+    });
   }
 
   function elegirOpcionPreparacion(producto: Producto): Promise<string | null> {
@@ -730,7 +765,8 @@ export async function renderNuevo(
     contenedor.querySelectorAll<HTMLElement>('[data-cantidad-producto]').forEach((insignia) => {
       const cantidad = cantidades.get(Number(insignia.dataset.cantidadProducto)) ?? 0;
       insignia.textContent = cantidad > 0 ? String(cantidad) : '';
-      insignia.classList.toggle('producto-fila-cantidad-visible', cantidad > 0);
+      insignia.classList.toggle('producto-tarjeta-cantidad-visible', cantidad > 0);
+      insignia.closest<HTMLElement>('.producto-tarjeta')?.classList.toggle('producto-tarjeta-en-orden', cantidad > 0);
     });
   }
 

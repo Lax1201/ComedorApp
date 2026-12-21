@@ -25,8 +25,9 @@ Android (PWA) → HTTPS (red local) → API ASP.NET Core 10 (laptop)
 - **`Comedor.Api`**: catálogo con opciones de preparación obligatorias, comandas con
   idempotencia, numeración diaria, pagos, créditos y abonos, gastos misceláneos, reportes, cola
   persistente, administración con PIN, respaldos y hosting de la PWA.
-- **`Comedor.Pwa`**: PWA vanilla TypeScript con Vite, service worker y pantallas de pedido,
-  selección de preparación, órdenes, ventas, créditos, gastos y administración.
+- **`Comedor.Pwa`**: PWA vanilla TypeScript con Vite, service worker y pantallas de pedido
+  (horizontal en Android, con tarjetas de producto e imágenes), selección de preparación,
+  órdenes, ventas, créditos, gastos y administración.
 - **`Comedor.PrintSpike`**: herramienta de diagnóstico de impresión de la Fase 1; se conserva.
 
 ## Estructura
@@ -98,7 +99,69 @@ O todo junto:
 powershell -ExecutionPolicy Bypass -File scripts\verificar-todo.ps1
 ```
 
-Pruebas actuales: **106 pruebas .NET** (56 de impresión + 50 de API) y **50 pruebas PWA**.
+Pruebas actuales: **109 pruebas .NET** (56 de impresión + 53 de API) y **55 pruebas PWA**.
+
+### Actualizar la instalación publicada sin tocar certificados
+
+Para probar en el Android usando la **misma URL HTTPS y el mismo certificado ya instalados**
+(puerto de producción, normalmente `https://NOMBRE:5081`), no use `npm run dev` ni `dotnet run`.
+Actualice desde el repositorio en la laptop del servidor:
+
+```powershell
+# En el servidor, PowerShell como administrador
+cd C:\ruta\al\repositorio\ComedorApp
+git pull --ff-only origin main
+powershell -ExecutionPolicy Bypass -File scripts\publicar-y-reiniciar.ps1
+```
+
+El script detiene `ComedorApi`, respalda `comedor.db` antes de arrancar (copia en
+`C:\ProgramData\Comedor\backups\pre-actualizacion-<fecha>`), publica la API y la PWA en
+`C:\Comedor\publicado`, inicia el servicio y verifica `/api/salud`. Al arrancar, EF Core aplica
+automáticamente las migraciones pendientes (por ejemplo `CategoriasSimplesImagenProducto`) y las
+registra en `__EFMigrationsHistory`; las ya aplicadas no se repiten. **No** ejecuta
+`nuevo-certificado-local.ps1` ni `instalar-servicio.ps1`, y no modifica
+`C:\ProgramData\Comedor\config` ni `certs`, por lo que Android no necesita instalar
+certificados de nuevo. Si hay una API de desarrollo ocupando el puerto 5080, deténgala antes.
+La base de datos, las imágenes y los certificados no viajan por git: solo se actualizan el
+código, la API publicada y la PWA; respalde `C:\ProgramData\Comedor\media` aparte de SQLite.
+
+Si el servidor no tiene .NET/Node para publicar desde el repositorio, publique en un equipo de
+desarrollo con `scripts\publicar-produccion.ps1` y copie la carpeta `C:\Comedor\publicado`
+completa al servidor con el servicio detenido; no copie `C:\ProgramData\Comedor`.
+
+### Datos reales saneados para desarrollo
+
+El repositorio incluye el fixture saneado
+`tests/Comedor.Api.Tests/Fixtures/comedor-20261220.db` (209 comandas, 860 líneas, catálogo,
+plantillas, créditos y gastos reales, con nombres, notas y motivos anonimizados). El backup
+crudo **no** se versiona.
+
+Para preparar la base de desarrollo con ese fixture:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\preparar-datos-dev.ps1
+```
+
+- Detenga antes cualquier API de desarrollo (`dotnet run`).
+- Copia el fixture a `C:\ProgramData\Comedor\dev\comedor.db`; si ya existe una base de
+  desarrollo, guarda una copia `comedor.db.bak-<fecha>` y elimina restos `-wal`/`-shm`.
+- El PIN administrativo del fixture es `2468`.
+- Para usar un backup crudo propio: `scripts\preparar-datos-dev.ps1 -Archivo "D:\ruta\backup.db"`;
+  en ese caso se conserva el PIN real existente en el backup.
+- Al arrancar la API se aplican automáticamente las migraciones pendientes. Las imágenes de
+  productos se guardan en `C:\ProgramData\Comedor\media\productos` (fuera de SQLite).
+- La base de producción (`C:\ProgramData\Comedor\comedor.db`) no se toca; las migraciones se
+  aplican sobre la base real solo al actualizar el servicio.
+- Para reemplazar intencionalmente una instalación existente por el fixture completo (por
+  ejemplo, para pruebas o demostración), ejecute como administrador:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts\restaurar.ps1 `
+    -Archivo "C:\ruta\al\repositorio\ComedorApp\tests\Comedor.Api.Tests\Fixtures\comedor-20261220.db" -Force
+  ```
+  El script guarda la base anterior en `C:\ProgramData\Comedor\backups\antes-restaurar-<fecha>`,
+  reemplaza `comedor.db` y reinicia el servicio; al arrancar se aplica la migración pendiente.
+  Esto **reemplaza** las comandas/productos actuales por los 38 productos (37 activos y Empaque
+  inactivo) y 209 comandas del fixture; no afecta certificados ni imágenes.
 
 ### Ejecutar en desarrollo
 

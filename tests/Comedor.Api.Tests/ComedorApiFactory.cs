@@ -223,7 +223,11 @@ public sealed class ComedorApiFactory : WebApplicationFactory<Program>
             return;
         }
 
-        SqliteConnection.ClearAllPools();
+        using (var conexion = new SqliteConnection(SqliteConnectionStringFactory.Crear(RutaBaseDatos)))
+        {
+            SqliteConnection.ClearPool(conexion);
+        }
+
         try
         {
             if (Directory.Exists(DataDirectory))

@@ -402,7 +402,7 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
 
 ### 15.9 Pruebas y verificación
 
-- Pruebas .NET: **106** (56 de impresión + 50 de API). Pruebas PWA: **50**.
+- Pruebas .NET: **109** (56 de impresión + 53 de API). Pruebas PWA: **55**.
 - Cubren: bytes ESC/POS, tickets, monitor, idempotencia concurrente, numeración, totales,
   precios históricos, recuperación al reiniciar, cola con `FakeTransport`, pago idempotente,
   reimpresión, reportes, respaldo consistente, administración con PIN, opciones de preparación
@@ -411,9 +411,13 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
   cantidad de platos iguales, copia de pedidos para otro cliente, adiciones por rondas
   (idempotencia, rechazo de comandas pagadas o de varios platos, ticket exclusivo y reporte) y
   créditos (CRUD con PIN, comandas a crédito, abonos idempotentes, FIFO, anulación con PIN,
-  comprobante manual y totales de reporte) y gastos misceláneos (registro con idempotencia y
+  comprobante manual y totales de reporte), gastos misceláneos (registro con idempotencia y
   validaciones, conceptos recientes limitados a 8, anulación idempotente con PIN, totales del
-  día, reporte con neto y ticket con sección condicional).
+  día, reporte con neto y ticket con sección condicional), reorganización de catálogo e imágenes
+  (fixture real migrado sin perder 209 comandas/860 líneas/total C$ 16,910.00, categorías y
+  orden global, Empaque inactivo, subida/reemplazo/eliminación de imágenes, validación de tipo,
+  tamaño y bytes mágicos, ruta pública con caché inmutable) y diseño de pedidos (cuadrícula de
+  tarjetas, filtros por categoría y Rápidos, placeholders y pruebas de actualización de UI).
 - Prueba de humo manual: API publicada, PWA servida, login administrativo, respaldo y prueba de
   impresión; HTTPS con certificado generado y SAN verificada.
 - Pendiente de verificación **física/Android** (no se puede automatizar aquí): instalación de la
@@ -481,6 +485,72 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
 - La prueba de impresión administrativa no crea un `TrabajoImpresion` persistente; usa el
   servicio de pruebas de la Fase 1 y vive en memoria. La cola de comandas/reportes sí es
   persistente.
+- El catálogo se reorganizó con la migración `CategoriasSimplesImagenProducto`: agrega
+  `Productos.ImagenArchivo` (TEXT, máx. 200) y crea las categorías simples **Comidas (1), Cafés
+  (2), Lácteos (3), Extras (4) y Bebidas (5)**. Los productos que estaban en **Desayunos** se
+  reasignaron por nombre exacto; las sentencias `UPDATE` son idempotentes y toleran productos ya
+  movidos o renombrados. **Empaque** se movió a Extras con `Activo = 0` y `Orden = 999` para no
+  borrar historial; **Desayunos** se elimina si queda vacío o se desactiva si aún tiene
+  productos. Los productos activos reciben `Orden` global por popularidad en pasos de 10
+  (Gallopinto primero), y `GET /api/productos` ordena primario por `Producto.Orden`, luego por
+  `Categoria.Orden` y nombre, manteniendo el filtro `categoriaId`. El formulario de producto
+  nuevo en Administración usa `Orden = 999` por defecto.
+- Las imágenes de producto se guardan fuera de SQLite en
+  `C:\ProgramData\Comedor\media\productos` (`RutasComedor.DirectorioImagenesProductos`), con
+  nombre `GUID + extensión detectada`. `POST /api/admin/productos/{id}/imagen` recibe binario
+  crudo (no multipart), exige PIN, acepta JPG/PNG/WebP, valida bytes mágicos y máximo 2 MB
+  leyendo con límite, guarda el archivo, actualiza `ImagenArchivo` y borra el anterior
+  best-effort. `DELETE /api/admin/productos/{id}/imagen` limpia el campo y borra el archivo;
+  `PUT/POST` de producto no tocan `ImagenArchivo`. La ruta anónima
+  `GET /media/productos/{archivo}` valida `^[a-f0-9]{32}\.(jpg|jpeg|png|webp)$`, evita path
+  traversal, devuelve el `Content-Type` correcto y `Cache-Control: public, max-age=604800,
+  immutable`. `ProductoDto.ImagenUrl` expone `/media/productos/{archivo}`. La PWA muestra
+  miniatura/placeholder, permite subir o reemplazar la imagen al guardar el producto (primero
+  guarda y luego sube) y quitarla desde el formulario con aviso por toast; Vite proxyfica `/media` y
+  el Service Worker usa `CacheFirst` (`comedor-media`, ~200 entradas / 30 días) mientras `/api/`
+  sigue `NetworkOnly`.
+- En Android, la PWA se instala bloqueada en horizontal (`orientation: landscape` en el
+  manifest). `main.ts` marca `body.ruta-pedido` en la ruta de pedidos; en landscape la cabecera
+  es compacta de una fila, los filtros (Todos, categorías reales y Rápidos) quedan en una fila
+  horizontal y los productos/platos rápidos se muestran en `.cuadricula-productos` con tarjetas
+  `.producto-tarjeta` (imagen o placeholder de iniciales, nombre máx. 2 líneas, preparación,
+  badge de cantidad y resaltado en orden). Las tarjetas de producto priorizan foto + nombre y
+  no muestran precio; el precio, subtotales y total siguen en el panel de la orden, el detalle y
+  los tickets. La cuadrícula usa `grid-auto-rows: max-content` y, en landscape,
+  `flex: 1 1 0`, `min-height: 0`, `overflow-y: auto` y `overscroll-behavior: contain`; el
+  `pedido-grid` usa `grid-template-rows: minmax(0, 1fr)` para que el catálogo y el carrito
+  tengan scroll interno real. La imagen se posiciona de forma absoluta dentro de un contenedor
+  4:3 con `flex: 0 0 auto` y el cuerpo de la tarjeta también es `flex: 0 0 auto`, sin recortar
+  el nombre. El panel de orden queda a la derecha con `clamp(230px, 30vw, 300px)` y scroll
+  interno; en teléfonos landscape (`max-height: 560px`) el pie apila resumen/empaque y botón
+  Confirmar para evitar solapamientos con totales largos. El fallback vertical conserva el panel
+  superior de 40svh únicamente en `@media (orientation: portrait) and (max-width: 819.98px)`.
+  Se mantienen sin cambios borradores, idempotencia, polling, platos iguales, empaque, crédito
+  y adiciones.
+- El fixture de pruebas `tests/Comedor.Api.Tests/Fixtures/comedor-20261220.db` se generó a
+  partir del backup real de solo lectura con datos anonimizados (112 nombres de cliente
+  convertidos a `Cliente 001`…, cliente de crédito `Cliente crédito 1`, notas/motivos genéricos,
+  conceptos de gasto `Gasto de prueba`, observaciones generales vacías y sin fila de
+  `ConfiguracionAdministracion`). Conserva las 209 comandas, 860 líneas, total C$ 16,910.00,
+  catálogo, plantillas, créditos y gastos, y el historial de migraciones previo a
+  `CategoriasSimplesImagenProducto`. El backup crudo nunca se copia al repositorio;
+  `scripts/preparar-datos-dev.ps1` copia el fixture (o un backup indicado con `-Archivo`) a la
+  base de desarrollo, respalda la anterior como `.bak-<fecha>` y limpia `-wal`/`-shm`. La base de
+  datos y las imágenes **no viajan por git**: al desplegar se aplican las migraciones sobre la
+  base real respaldada previamente, y `C:\ProgramData\Comedor\media` se respalda aparte de
+  SQLite. Flujo de actualización desde el repo en el servidor: `git pull --ff-only origin main`
+  y luego `scripts\publicar-y-reiniciar.ps1` como administrador; este respalda la BD, publica en
+  `C:\Comedor\publicado`, reinicia `ComedorApi` y verifica `/api/salud` sin tocar
+  `C:\ProgramData\Comedor\config` ni `certs` (no se reinstalan certificados Android). Si el
+  servidor no tiene herramientas de compilación, se publica en desarrollo y se copia solo
+  `C:\Comedor\publicado`. `scripts\restaurar.ps1 -Archivo ...\Fixtures\comedor-20261220.db
+  -Force` permite reemplazar intencionalmente la BD por el fixture completo (con respaldo
+  automático `antes-restaurar-<fecha>`).
+- `Productos.Orden` es una prioridad manual de visualización, no una popularidad calculada por
+  ventas: menor número aparece primero; `GET /api/productos` ordena por `Producto.Orden`, luego
+  `Categoria.Orden` y nombre. La migración asignó pasos de 10 (10…370) para insertar productos
+  intermedios; los productos nuevos usan 999 por defecto y `Empaque` quedó inactivo con 999. Se
+  edita en Administración → Productos → Orden y no afecta precios, ventas, tickets ni reportes.
 - El listado de comandas usa 20 por página, sin parámetro de tamaño (suficiente para el
   comedor). Se puede hacer configurable en el futuro.
 - El `HoraCorteOperativo` por defecto es 00:00; se implementó el cálculo para cualquier hora.

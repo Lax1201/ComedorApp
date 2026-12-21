@@ -33,6 +33,7 @@ export interface Producto {
   activo: boolean;
   orden: number;
   opcionesPreparacion: string[];
+  imagenUrl?: string | null;
 }
 
 export interface ComponentePlantilla {

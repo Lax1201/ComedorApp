@@ -154,8 +154,8 @@ public static class AdminEndpoints
                 var productos = await db.Productos
                     .AsNoTracking()
                     .Include(p => p.Categoria)
-                    .OrderBy(p => p.Categoria!.Orden)
-                    .ThenBy(p => p.Orden)
+                    .OrderBy(p => p.Orden)
+                    .ThenBy(p => p.Categoria!.Orden)
                     .ThenBy(p => p.Nombre)
                     .ToListAsync(ct);
 
@@ -233,6 +233,43 @@ public static class AdminEndpoints
                 await db.Entry(producto).Reference(p => p.Categoria).LoadAsync(ct);
 
                 return Results.Ok(MapearProducto(producto));
+            });
+
+        app.MapPost(
+            "/api/admin/productos/{id:int}/imagen",
+            async (int id, HttpRequest http, ProductosImagenService servicio, CancellationToken ct) =>
+            {
+                var resultado = await servicio.SubirAsync(
+                    id,
+                    http.ContentType,
+                    http.Body,
+                    http.ContentLength,
+                    ct);
+                if (resultado.Producto is null)
+                {
+                    return ApiHttp.Problema(
+                        resultado.Codigo,
+                        resultado.Titulo ?? "No se pudo subir la imagen",
+                        resultado.Detalle ?? "Revise la imagen.");
+                }
+
+                return Results.Ok(resultado.Producto);
+            });
+
+        app.MapDelete(
+            "/api/admin/productos/{id:int}/imagen",
+            async (int id, ProductosImagenService servicio, CancellationToken ct) =>
+            {
+                var resultado = await servicio.EliminarAsync(id, ct);
+                if (resultado.Producto is null)
+                {
+                    return ApiHttp.Problema(
+                        resultado.Codigo,
+                        resultado.Titulo ?? "No se pudo quitar la imagen",
+                        resultado.Detalle ?? "Revise la solicitud.");
+                }
+
+                return Results.Ok(resultado.Producto);
             });
 
         app.MapGet(
@@ -780,7 +817,8 @@ public static class AdminEndpoints
             producto.PrecioCentavos,
             producto.Activo,
             producto.Orden,
-            producto.OpcionesPreparacion);
+            producto.OpcionesPreparacion,
+            ProductosImagenService.ObtenerImagenUrl(producto.ImagenArchivo));
     }
 
     private static PlantillaDto MapearPlantilla(PlantillaPedido plantilla)
