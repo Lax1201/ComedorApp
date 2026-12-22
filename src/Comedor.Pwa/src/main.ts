@@ -76,6 +76,7 @@ async function renderizarRuta(): Promise<void> {
 
   const ruta: Ruta = parsearRuta();
   document.body.classList.toggle('ruta-pedido', ruta.nombre === 'nuevo');
+  document.body.classList.toggle('ruta-admin', ruta.nombre === 'admin');
   vista.innerHTML = '<p class="cargando">Cargando…</p>';
   window.scrollTo({ top: 0 });
 

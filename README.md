@@ -26,8 +26,8 @@ Android (PWA) → HTTPS (red local) → API ASP.NET Core 10 (laptop)
   idempotencia, numeración diaria, pagos, créditos y abonos, gastos misceláneos, reportes, cola
   persistente, administración con PIN, respaldos y hosting de la PWA.
 - **`Comedor.Pwa`**: PWA vanilla TypeScript con Vite, service worker y pantallas de pedido
-  (horizontal en Android, con tarjetas de producto e imágenes), selección de preparación,
-  órdenes, ventas, créditos, gastos y administración.
+  (orientación según el sensor en Android, con diseño principal horizontal, tarjetas de producto
+  e imágenes), selección de preparación, órdenes, ventas, créditos, gastos y administración.
 - **`Comedor.PrintSpike`**: herramienta de diagnóstico de impresión de la Fase 1; se conserva.
 
 ## Estructura
@@ -99,7 +99,7 @@ O todo junto:
 powershell -ExecutionPolicy Bypass -File scripts\verificar-todo.ps1
 ```
 
-Pruebas actuales: **109 pruebas .NET** (56 de impresión + 53 de API) y **55 pruebas PWA**.
+Pruebas actuales: **109 pruebas .NET** (56 de impresión + 53 de API) y **59 pruebas PWA**.
 
 ### Actualizar la instalación publicada sin tocar certificados
 

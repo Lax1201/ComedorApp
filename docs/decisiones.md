@@ -402,7 +402,7 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
 
 ### 15.9 Pruebas y verificación
 
-- Pruebas .NET: **109** (56 de impresión + 53 de API). Pruebas PWA: **55**.
+- Pruebas .NET: **109** (56 de impresión + 53 de API). Pruebas PWA: **59**.
 - Cubren: bytes ESC/POS, tickets, monitor, idempotencia concurrente, numeración, totales,
   precios históricos, recuperación al reiniciar, cola con `FakeTransport`, pago idempotente,
   reimpresión, reportes, respaldo consistente, administración con PIN, opciones de preparación
@@ -465,10 +465,14 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
   marca `ADICIÓN A COCINA`.
 - El módulo de créditos agrega `ClienteCredito`, `AbonoCredito` y `Comanda.ClienteCreditoId`,
   además de `A_CREDITO` en `EstadoPago` y `COMPROBANTE_CREDITO` en `TipoImpresion`. La PWA ofrece
-  **Créditos** en Inicio, selección **Cargar a crédito** en Nuevo pedido, **Pasar a crédito** en
-  el detalle `SIN_PAGAR`, filtro y badge azul `CRÉDITO` en Órdenes, y administración de clientes
-  con PIN en Administración; la anulación de abonos pide PIN y el comprobante sólo se encola
-  manualmente. El reporte diario expone `TotalCreditoGeneradoCentavos` y
+  **Créditos** en Inicio, **Pasar a crédito** en el detalle de una comanda `SIN_PAGAR`, filtro y
+  badge azul `CRÉDITO` en Órdenes, y administración de clientes con PIN en Administración; la
+  anulación de abonos pide PIN y el comprobante sólo se encola manualmente. **Nuevo pedido ya no
+  muestra la opción "Cargar a crédito"**: el nombre del cliente es siempre texto libre, el
+  borrador no guarda `clienteCreditoId` (los borradores antiguos con esa propiedad extra se
+  ignoran) y `cuerpoCrearComanda` no envía `clienteCreditoId`; el backend conserva
+  `clienteCreditoId` opcional para clientes externos y la asignación de crédito sigue disponible
+  desde Órdenes. El reporte diario expone `TotalCreditoGeneradoCentavos` y
   `TotalAbonosCreditoCentavos`.
 - El módulo de gastos misceláneos agrega `GastoMiscelaneo` y la migración `GastosMiscelaneos`.
   La PWA ofrece **GASTOS** en Inicio (`#/gastos`) con captura rápida sin PIN, chips de hasta 8
@@ -509,8 +513,20 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
   guarda y luego sube) y quitarla desde el formulario con aviso por toast; Vite proxyfica `/media` y
   el Service Worker usa `CacheFirst` (`comedor-media`, ~200 entradas / 30 días) mientras `/api/`
   sigue `NetworkOnly`.
-- En Android, la PWA se instala bloqueada en horizontal (`orientation: landscape` en el
-  manifest). `main.ts` marca `body.ruta-pedido` en la ruta de pedidos; en landscape la cabecera
+- La pestaña **Productos** de Administración se rediseñó como una tabla editable compacta y
+  semántica (`table` con `colgroup`, `min-width: 1100px` y wrapper con scroll horizontal) con
+  buscador en memoria por nombre (insensible a mayúsculas y acentos) y contador visibles/total.
+  Cada fila (`tr[data-producto-id]`) edita inline nombre, categoría, unidad, precio, opciones,
+  orden y activo, con miniatura/placeholder, botones **Cambiar/Subir** y **Quitar** para la
+  imagen, y **Guardar** con estado ocupado; las filas inactivas se atenúan sin deshabilitarse.
+  La franja **Nuevo producto** solo pide nombre, categoría, precio, unidad e imagen opcional y
+  crea con `Activo = true`, `Orden = 999` y sin opciones. `main.ts` marca `body.ruta-admin` para
+  ampliar el contenedor a `min(100%, 1400px)` solo en Administración; las demás pestañas y sus
+  clases `.fila-admin`/`.fila-campos` se conservan sin cambios.
+- En Android, la PWA usa `orientation: any` en el manifest: sigue la orientación del sensor
+  (vertical u horizontal) en lugar de quedar bloqueada en horizontal. El diseño principal es
+  horizontal y el fallback vertical se mantiene. `main.ts` marca `body.ruta-pedido` en la ruta
+  de pedidos; en landscape la cabecera
   es compacta de una fila, los filtros (Todos, categorías reales y Rápidos) quedan en una fila
   horizontal y los productos/platos rápidos se muestran en `.cuadricula-productos` con tarjetas
   `.producto-tarjeta` (imagen o placeholder de iniciales, nombre máx. 2 líneas, preparación,
@@ -523,8 +539,13 @@ La Fase 1 pidió explícitamente estos nombres, que difieren de la especificaci�
   4:3 con `flex: 0 0 auto` y el cuerpo de la tarjeta también es `flex: 0 0 auto`, sin recortar
   el nombre. El panel de orden queda a la derecha con `clamp(230px, 30vw, 300px)` y scroll
   interno; en teléfonos landscape (`max-height: 560px`) el pie apila resumen/empaque y botón
-  Confirmar para evitar solapamientos con totales largos. El fallback vertical conserva el panel
-  superior de 40svh únicamente en `@media (orientation: portrait) and (max-width: 819.98px)`.
+  Confirmar para evitar solapamientos con totales largos. En portrait (teléfono,
+  `@media (orientation: portrait) and (max-width: 819.98px)`) se oculta la barra superior
+  global y el botón atrás/título de la cabecera, el panel fijo de orden usa `top: 0`, y los
+  controles se apilan como nombre del cliente primero y selector **Comer aquí / Para llevar**
+  compacto (40px) lado a lado después; el banner de borrador queda al final y el modo adición
+  muestra primero su destino compacto. El fallback vertical conserva el panel superior de 40svh.
+  Todo lo anterior está acotado a `body.ruta-pedido` en portrait y no altera landscape.
   Se mantienen sin cambios borradores, idempotencia, polling, platos iguales, empaque, crédito
   y adiciones.
 - El fixture de pruebas `tests/Comedor.Api.Tests/Fixtures/comedor-20261220.db` se generó a

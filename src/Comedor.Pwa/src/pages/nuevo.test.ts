@@ -695,7 +695,7 @@ describe('pantalla unificada de nuevo pedido', () => {
     }
   });
 
-  it('permite cargar un pedido a crédito solo con un cliente autorizado activo', async () => {
+  it('Nuevo pedido usa nombre libre, no muestra opciones de crédito ni envía clienteCreditoId', async () => {
     const categoria = { id: 1, nombre: 'Bebidas', orden: 1, activa: true };
     const producto = {
       id: 7,
@@ -709,31 +709,20 @@ describe('pantalla unificada de nuevo pedido', () => {
       opcionesPreparacion: [],
       imagenUrl: null,
     };
-    const cliente = {
-      id: 5,
-      nombre: 'María Crédito',
-      nota: null,
-      activo: true,
-      fechaCreacion: '2026-12-08T18:00:00Z',
-      saldoPendienteCentavos: 0,
-      ordenesPendientes: 0,
-      ultimaActividad: null,
-    };
     const resumen: ComandaResumen = {
       id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
       fechaOperativa: '2026-12-08',
       numeroDiario: 3,
       tipoPedido: 'PARA_AQUI',
-      nombreCliente: 'María Crédito',
+      nombreCliente: 'María Libre',
       totalCentavos: 1500,
       cargoEmpaqueCentavos: 0,
       cantidadPlatos: 1,
-      estadoPago: 'A_CREDITO',
+      estadoPago: 'SIN_PAGAR',
       estadoImpresion: 'VERIFICADO',
       fechaCreacion: '2026-12-08T18:00:00Z',
       fechaPago: null,
       reutilizada: false,
-      clienteCreditoId: 5,
     };
     const detalle: ComandaDetalle = {
       resumen,
@@ -743,32 +732,30 @@ describe('pantalla unificada de nuevo pedido', () => {
     };
     let solicitudCreacion: RequestInit | undefined;
 
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(entrada);
-        if (url === '/api/categorias') {
-          return respuesta(200, [categoria]);
-        }
-        if (url === '/api/productos') {
-          return respuesta(200, [producto]);
-        }
-        if (url === '/api/plantillas') {
-          return respuesta(200, []);
-        }
-        if (url === '/api/creditos/clientes?activos=true') {
-          return respuesta(200, [cliente]);
-        }
-        if (url === '/api/comandas' && init?.method === 'POST') {
-          solicitudCreacion = init;
-          return respuesta(201, resumen);
-        }
-        if (url === `/api/comandas/${resumen.id}`) {
-          return respuesta(200, detalle);
-        }
-        throw new Error(`URL inesperada en la prueba: ${url}`);
-      }),
-    );
+    const fetchMock = vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(entrada);
+      if (url === '/api/categorias') {
+        return respuesta(200, [categoria]);
+      }
+      if (url === '/api/productos') {
+        return respuesta(200, [producto]);
+      }
+      if (url === '/api/plantillas') {
+        return respuesta(200, []);
+      }
+      if (url.startsWith('/api/creditos')) {
+        throw new Error(`Nuevo pedido no debe consultar créditos: ${url}`);
+      }
+      if (url === '/api/comandas' && init?.method === 'POST') {
+        solicitudCreacion = init;
+        return respuesta(201, resumen);
+      }
+      if (url === `/api/comandas/${resumen.id}`) {
+        return respuesta(200, detalle);
+      }
+      throw new Error(`URL inesperada en la prueba: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
 
     const contenedor = document.createElement('div');
     document.body.append(contenedor);
@@ -776,19 +763,16 @@ describe('pantalla unificada de nuevo pedido', () => {
 
     try {
       await esperar(() => contenedor.querySelector('.producto-tarjeta') !== null);
-      const checkbox = contenedor.querySelector<HTMLInputElement>('#cargar-credito');
-      expect(checkbox).not.toBeNull();
-      checkbox!.click();
-      await esperar(() => contenedor.querySelector('#cliente-credito') !== null);
-
-      const selector = contenedor.querySelector<HTMLSelectElement>('#cliente-credito')!;
-      selector.value = '5';
-      selector.dispatchEvent(new Event('change', { bubbles: true }));
-      await esperar(() => contenedor.querySelector<HTMLInputElement>('#nombre-cliente')?.value === 'María Crédito');
+      expect(contenedor.querySelector('#cargar-credito')).toBeNull();
+      expect(contenedor.querySelector('#cliente-credito')).toBeNull();
+      expect(contenedor.querySelector('.credito-pedido')).toBeNull();
+      expect(contenedor.querySelectorAll('[data-tipo-pedido]')).toHaveLength(2);
+      expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/creditos'))).toBe(false);
 
       const nombre = contenedor.querySelector<HTMLInputElement>('#nombre-cliente')!;
-      expect(nombre.value).toBe('María Crédito');
-      expect(nombre.readOnly).toBe(true);
+      expect(nombre.readOnly).toBe(false);
+      nombre.value = 'María Libre';
+      nombre.dispatchEvent(new Event('input', { bubbles: true }));
 
       contenedor.querySelector<HTMLButtonElement>('.producto-tarjeta')!.click();
       await esperar(() => contenedor.querySelectorAll('.orden-item').length === 1);
@@ -796,9 +780,9 @@ describe('pantalla unificada de nuevo pedido', () => {
       await esperar(() => contenedor.querySelector('.pagina-resultado') !== null);
 
       const cuerpo = JSON.parse(String(solicitudCreacion!.body));
-      expect(cuerpo.clienteCreditoId).toBe(5);
-      expect(cuerpo.nombreCliente).toBe('María Crédito');
-      expect(contenedor.querySelector('.estado-credito')?.textContent).toBe('CRÉDITO');
+      expect(Object.prototype.hasOwnProperty.call(cuerpo, 'clienteCreditoId')).toBe(false);
+      expect(cuerpo.nombreCliente).toBe('María Libre');
+      expect(contenedor.querySelector('.estado-credito')).toBeNull();
     } finally {
       limpiar();
     }

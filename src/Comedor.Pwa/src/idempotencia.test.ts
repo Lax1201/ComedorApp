@@ -34,6 +34,7 @@ describe('idempotencia y borrador', () => {
     const inicial = crearBorrador('PARA_AQUI');
     expect(inicial.claveIdempotencia).toBe('');
     expect(inicial.cantidadPlatos).toBe(1);
+    expect(inicial).not.toHaveProperty('clienteCreditoId');
 
     const conClave = asegurarClave(inicial);
     expect(conClave.claveIdempotencia).not.toBe('');
@@ -84,6 +85,28 @@ describe('idempotencia y borrador', () => {
     );
 
     expect(leerBorrador()?.cantidadPlatos).toBe(1);
+  });
+
+  it('ignora clienteCreditoId de borradores antiguos sin fallar', () => {
+    localStorage.setItem(
+      CLAVE_BORRADOR,
+      JSON.stringify({
+        tipo: 'PARA_AQUI',
+        nombreCliente: 'Cliente antiguo',
+        lineas: [],
+        observacionesGenerales: '',
+        cantidadPlatos: 1,
+        claveIdempotencia: 'clave-vieja',
+        actualizadoEn: '',
+        clienteCreditoId: 5,
+      }),
+    );
+
+    const recuperado = leerBorrador();
+    expect(recuperado).not.toBeNull();
+    expect(recuperado?.nombreCliente).toBe('Cliente antiguo');
+    expect(recuperado?.claveIdempotencia).toBe('clave-vieja');
+    expect(recuperado).not.toHaveProperty('clienteCreditoId');
   });
 
   it('guarda y recupera el borrador de adición en su propia clave', () => {

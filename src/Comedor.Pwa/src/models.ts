@@ -68,7 +68,6 @@ export interface Borrador {
   cantidadPlatos: number;
   claveIdempotencia: string;
   actualizadoEn: string;
-  clienteCreditoId?: number | null;
 }
 
 export interface ClienteCredito {

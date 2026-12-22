@@ -26,7 +26,6 @@ import type {
   AdicionRespuesta,
   Borrador,
   Categoria,
-  ClienteCredito,
   ComandaResumen,
   EstadoImpresion,
   LineaCarrito,
@@ -68,9 +67,6 @@ interface EstadoNuevo {
   categorias: Categoria[];
   productos: Producto[];
   plantillas: Plantilla[];
-  clientesCredito: ClienteCredito[];
-  cargarCredito: boolean;
-  clienteCreditoId: number | null;
   filtroActivo: FiltroCatalogo;
   resultado: ComandaResumen | null;
   resultadoAdicion: AdicionRespuesta | null;
@@ -100,9 +96,6 @@ export async function renderNuevo(
     categorias: [],
     productos: [],
     plantillas: [],
-    clientesCredito: [],
-    cargarCredito: false,
-    clienteCreditoId: null,
     filtroActivo: 'todos',
     resultado: null,
     resultadoAdicion: null,
@@ -124,8 +117,6 @@ export async function renderNuevo(
     estado.lineas = borradorInicial.lineas;
     estado.cantidadPlatos = borradorInicial.cantidadPlatos;
     estado.claveIdempotencia = borradorInicial.claveIdempotencia;
-    estado.clienteCreditoId = borradorInicial.clienteCreditoId ?? null;
-    estado.cargarCredito = estado.clienteCreditoId !== null;
     estado.borradorRecuperado = true;
   }
 
@@ -172,18 +163,15 @@ export async function renderNuevo(
   medirBarraSuperior();
 
   try {
-    const [categorias, productos, plantillas, clientesCredito] = await Promise.all([
+    const [categorias, productos, plantillas] = await Promise.all([
       api.categorias(),
       api.productos(),
       api.plantillas(),
-      esAdicion ? Promise.resolve([]) : api.creditosClientes(true).catch(() => []),
     ]);
 
     if (limpiado) {
       return limpiar;
     }
-
-    estado.clientesCredito = clientesCredito;
 
     if (esAdicion) {
       const detalle = await api.comanda(comandaAdicionId!);
@@ -226,14 +214,6 @@ export async function renderNuevo(
       }
 
       document.title = `Adición a comanda ${String(resumen.numeroDiario).padStart(3, '0')} — Comedor`;
-    } else if (estado.cargarCredito) {
-      const cliente = estado.clientesCredito.find((c) => c.id === estado.clienteCreditoId);
-      if (cliente) {
-        estado.nombreCliente = cliente.nombre;
-      } else {
-        estado.cargarCredito = false;
-        estado.clienteCreditoId = null;
-      }
     }
 
     estado.categorias = categorias;
@@ -277,7 +257,6 @@ export async function renderNuevo(
       cantidadPlatos: estado.cantidadPlatos,
       claveIdempotencia: estado.claveIdempotencia,
       actualizadoEn: new Date().toISOString(),
-      clienteCreditoId: estado.cargarCredito ? estado.clienteCreditoId : null,
     };
   }
 
@@ -338,25 +317,8 @@ export async function renderNuevo(
          </div>
          <label class="campo campo-nombre-pedido">
            <span class="pedido-campo-etiqueta">Nombre del cliente *</span>
-           <input id="nombre-cliente" type="text" maxlength="80" autocomplete="off" placeholder="Nombre del cliente *" aria-label="Nombre del cliente *" value="${escapeHtml(estado.nombreCliente)}" ${estado.cargarCredito ? 'readonly' : ''} />
-         </label>
-         ${estado.clientesCredito.length > 0
-           ? `<div class="credito-pedido">
-                <label class="check-admin">
-                  <input name="cargar-credito" id="cargar-credito" type="checkbox" ${estado.cargarCredito ? 'checked' : ''} />
-                  <span>Cargar a crédito</span>
-                </label>
-                ${estado.cargarCredito
-                  ? `<label class="campo campo-cliente-credito">
-                       <span class="pedido-campo-etiqueta">Cliente con crédito *</span>
-                       <select id="cliente-credito" required aria-label="Cliente con crédito *">
-                         <option value="">Seleccione un cliente...</option>
-                         ${estado.clientesCredito.map((cliente) => `<option value="${cliente.id}" ${cliente.id === estado.clienteCreditoId ? 'selected' : ''}>${escapeHtml(cliente.nombre)}</option>`).join('')}
-                       </select>
-                     </label>`
-                  : ''}
-              </div>`
-           : ''}`;
+           <input id="nombre-cliente" type="text" maxlength="80" autocomplete="off" placeholder="Nombre del cliente *" aria-label="Nombre del cliente *" value="${escapeHtml(estado.nombreCliente)}" />
+         </label>`;
 
     contenedor.innerHTML = `
       <section class="pagina-pedido pedido-unificado">
@@ -424,26 +386,6 @@ export async function renderNuevo(
     nombre?.addEventListener('input', () => {
       estado.nombreCliente = nombre.value;
       guardarSiAplica();
-    });
-
-    elemento<HTMLInputElement>('#cargar-credito')?.addEventListener('change', (evento) => {
-      const activo = (evento.currentTarget as HTMLInputElement).checked;
-      estado.cargarCredito = activo;
-      estado.clienteCreditoId = null;
-      if (activo) {
-        estado.nombreCliente = '';
-      }
-      guardarSiAplica();
-      renderFormulario();
-    });
-
-    elemento<HTMLSelectElement>('#cliente-credito')?.addEventListener('change', (evento) => {
-      const id = Number((evento.currentTarget as HTMLSelectElement).value);
-      const cliente = estado.clientesCredito.find((item) => item.id === id) ?? null;
-      estado.clienteCreditoId = cliente?.id ?? null;
-      estado.nombreCliente = cliente?.nombre ?? '';
-      guardarSiAplica();
-      renderFormulario();
     });
 
     contenedor.querySelectorAll<HTMLButtonElement>('[data-filtro]').forEach((boton) => {
@@ -884,8 +826,6 @@ export async function renderNuevo(
     estado.cantidadPlatos = 1;
     estado.claveIdempotencia = '';
     estado.borradorRecuperado = false;
-    estado.cargarCredito = false;
-    estado.clienteCreditoId = null;
 
     const nombre = elemento<HTMLInputElement>('#nombre-cliente');
     if (nombre) {
@@ -910,18 +850,6 @@ export async function renderNuevo(
     if (estado.lineas.length === 0) {
       toast('La orden está vacía. Agregue un producto.', 'error');
       return;
-    }
-
-    if (estado.cargarCredito) {
-      const cliente = estado.clientesCredito.find((item) => item.id === estado.clienteCreditoId);
-      if (!estado.clienteCreditoId || !cliente) {
-        toast('Seleccione un cliente de crédito activo.', 'error');
-        const selector = elemento<HTMLSelectElement>('#cliente-credito');
-        selector?.focus();
-        return;
-      }
-
-      estado.nombreCliente = cliente.nombre;
     }
 
     if (!estado.nombreCliente.trim()) {

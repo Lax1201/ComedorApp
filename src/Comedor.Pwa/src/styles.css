@@ -479,15 +479,13 @@ h2 {
   min-width: 0;
 }
 
-.pedido-cabecera .credito-pedido {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+.pedido-cabecera .selector-tipo-pedido {
+  flex: 0 0 auto;
+}
+
+.pedido-cabecera .campo-nombre-pedido {
+  flex: 1 1 140px;
+  min-width: 120px;
 }
 
 .adicion-destino-compacto {
@@ -591,12 +589,17 @@ h2 {
 
 .selector-tipo-pedido {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-width: 0;
 }
 
 .selector-tipo-pedido .chip {
-  flex: 1 1 140px;
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 5px 10px;
+  font-size: 0.8rem;
+  white-space: nowrap;
 }
 
 .adicion-destino {
@@ -1206,6 +1209,10 @@ h2 {
     display: block;
   }
 
+  body.ruta-pedido .barra-superior {
+    display: none;
+  }
+
   .pedido-columna-orden {
     position: fixed;
     top: var(--alto-barra-superior, 56px);
@@ -1220,6 +1227,47 @@ h2 {
     border-top: 0;
     border-radius: 0 0 var(--radio) var(--radio);
     box-shadow: 0 8px 20px rgba(72, 48, 34, 0.14);
+  }
+
+  body.ruta-pedido .pedido-columna-orden {
+    top: 0;
+  }
+
+  body.ruta-pedido .pedido-cabecera .boton-volver {
+    display: none;
+  }
+
+  body.ruta-pedido .pedido-cabecera-titulo {
+    display: none;
+  }
+
+  body.ruta-pedido .pedido-cabecera-controles {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  body.ruta-pedido .pedido-cabecera .campo-nombre-pedido {
+    order: 1;
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+  }
+
+  body.ruta-pedido .pedido-cabecera .selector-tipo-pedido {
+    order: 2;
+    flex: 0 0 auto;
+    width: 100%;
+    flex-wrap: nowrap;
+  }
+
+  body.ruta-pedido .pedido-cabecera .banner-borrador {
+    order: 3;
+  }
+
+  body.ruta-pedido .pedido-cabecera .adicion-destino-compacto {
+    order: 1;
   }
 
   .pedido-unificado {
@@ -1477,38 +1525,6 @@ h2 {
     min-height: 42px;
     padding: 7px 10px;
     font-size: 0.9rem;
-  }
-
-  body.ruta-pedido .pedido-cabecera .credito-pedido {
-    flex: 0 1 auto;
-    flex-wrap: nowrap;
-    gap: 4px 6px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-  }
-
-  body.ruta-pedido .credito-pedido .check-admin {
-    gap: 4px;
-    min-height: 42px;
-    font-size: 0.76rem;
-  }
-
-  body.ruta-pedido .credito-pedido .check-admin input {
-    width: 18px;
-    height: 18px;
-  }
-
-  body.ruta-pedido .campo-cliente-credito {
-    flex: 0 1 160px;
-    min-width: 100px;
-    gap: 0;
-  }
-
-  body.ruta-pedido .campo-cliente-credito select {
-    min-height: 42px;
-    padding: 6px 8px;
-    font-size: 0.82rem;
   }
 
   body.ruta-pedido .banner-borrador {
@@ -2265,16 +2281,328 @@ h2 {
   }
 }
 
-/* Créditos */
-.credito-pedido {
+/* Productos (tabla editable de Administración) */
+body.ruta-admin .contenedor-app {
+  max-width: min(100%, 1400px);
+}
+
+.productos-admin {
   display: grid;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 12px;
+  min-width: 0;
+}
+
+.productos-nuevo {
+  display: grid;
+  grid-template-columns:
+    minmax(160px, 1.4fr)
+    minmax(130px, 1fr)
+    minmax(95px, 0.7fr)
+    minmax(90px, 0.7fr)
+    minmax(190px, 1.25fr)
+    auto;
+  gap: 8px 10px;
+  align-items: end;
+  min-width: 0;
+  padding: 12px;
   border: 1px solid var(--borde);
-  border-radius: 12px;
+  border-radius: var(--radio);
   background: var(--superficie);
 }
 
+.productos-nuevo-titulo {
+  grid-column: 1 / -1;
+  font-size: 0.95rem;
+}
+
+.productos-nuevo .campo-admin {
+  min-width: 0;
+}
+
+.productos-nuevo .campo-admin input,
+.productos-nuevo .campo-admin select {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 7px 9px;
+  font-size: 0.88rem;
+  box-sizing: border-box;
+}
+
+.productos-nuevo .campo-imagen-nuevo .imagen-producto-controles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.productos-nuevo .campo-imagen-nuevo .miniatura-producto {
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+  font-size: 0.78rem;
+}
+
+.productos-nuevo .campo-imagen-nuevo input[type="file"] {
+  flex: 1 1 120px;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 5px 6px;
+  font-size: 0.74rem;
+}
+
+.productos-nuevo .boton-agregar-producto {
+  min-height: 40px;
+  padding: 8px 14px;
+  white-space: nowrap;
+}
+
+.buscador-productos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.buscador-productos input[type="search"] {
+  flex: 1 1 280px;
+  width: 100%;
+  max-width: 420px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 7px 10px;
+  border: 1px solid var(--borde);
+  border-radius: 10px;
+  background: var(--superficie);
+  font-size: 0.88rem;
+  box-sizing: border-box;
+}
+
+.contador-productos {
+  color: var(--texto-suave);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.tabla-productos-wrap {
+  overflow-x: auto;
+  overflow-y: auto;
+  max-height: calc(100vh - 260px);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--superficie);
+  overscroll-behavior: contain;
+}
+
+.tabla-productos {
+  width: 100%;
+  min-width: 1100px;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+
+.tabla-productos th,
+.tabla-productos td {
+  padding: 6px;
+  vertical-align: middle;
+  min-width: 0;
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.tabla-productos thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--superficie-alt);
+  border-bottom: 1px solid var(--borde);
+  color: var(--texto-suave);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.tabla-productos tbody td {
+  border-top: 1px solid var(--borde);
+}
+
+.tabla-productos tbody tr:first-child td {
+  border-top: 0;
+}
+
+.tabla-productos .col-imagen-producto {
+  width: 140px;
+}
+
+.tabla-productos .col-nombre-producto {
+  width: 200px;
+}
+
+.tabla-productos .col-categoria-producto {
+  width: 130px;
+}
+
+.tabla-productos .col-unidad-producto {
+  width: 90px;
+}
+
+.tabla-productos .col-precio-producto {
+  width: 95px;
+}
+
+.tabla-productos .col-opciones-producto {
+  width: 210px;
+}
+
+.tabla-productos .col-orden-producto {
+  width: 75px;
+}
+
+.tabla-productos .col-activo-producto {
+  width: 65px;
+}
+
+.tabla-productos .col-guardar-producto {
+  width: 100px;
+}
+
+.tabla-productos input:not([type="checkbox"]):not([type="file"]),
+.tabla-productos select {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 8px;
+  border: 1px solid var(--borde);
+  border-radius: 9px;
+  background: var(--superficie);
+  color: var(--texto);
+  font-size: 0.88rem;
+  box-sizing: border-box;
+}
+
+.tabla-productos input[type="checkbox"] {
+  display: block;
+  width: 18px;
+  height: 18px;
+  margin: 0 auto;
+  accent-color: var(--principal);
+}
+
+.celda-imagen-producto {
+  padding: 6px;
+}
+
+.controles-imagen-producto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.controles-imagen-producto .miniatura-producto {
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+}
+
+.controles-imagen-producto .miniatura-placeholder {
+  font-size: 0.78rem;
+}
+
+.controles-imagen-producto .imagen-producto-acciones {
+  display: flex;
+  flex: 1 1 60px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.controles-imagen-producto .boton-imagen {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 0.74rem;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.controles-imagen-producto [data-quitar-imagen-producto] {
+  min-height: 26px;
+  padding: 2px 4px;
+  font-size: 0.72rem;
+}
+
+.celda-activo-producto {
+  text-align: center;
+}
+
+.celda-guardar-producto {
+  text-align: center;
+}
+
+.boton-guardar-producto {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 8px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.tabla-productos tr.producto-inactivo td {
+  background: #f4eee5;
+  color: var(--texto-suave);
+}
+
+.tabla-productos tr.producto-inactivo input:not([type="checkbox"]),
+.tabla-productos tr.producto-inactivo select {
+  color: var(--texto-suave);
+  background: #fbf6ee;
+}
+
+.tabla-productos .fila-vacia-productos td {
+  padding: 18px 12px;
+  border-top: 0;
+  color: var(--texto-suave);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.productos-admin input:focus-visible,
+.productos-admin select:focus-visible,
+.productos-admin button:focus-visible {
+  outline: 2px solid rgba(139, 46, 31, 0.35);
+  outline-offset: 1px;
+  border-color: var(--principal);
+}
+
+@media (max-width: 1100px) {
+  .productos-nuevo {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .productos-nuevo-titulo,
+  .productos-nuevo .campo-imagen-nuevo,
+  .productos-nuevo .boton-agregar-producto {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 620px) {
+  .productos-nuevo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Créditos */
 .lista-creditos {
   display: grid;
   gap: 12px;

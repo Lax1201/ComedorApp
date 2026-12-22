@@ -108,7 +108,6 @@ function cuerpoCrearComanda(borrador: Borrador, clave: string): string {
     nombreCliente: borrador.nombreCliente.trim(),
     observacionesGenerales: borrador.observacionesGenerales,
     cantidadPlatos: borrador.cantidadPlatos,
-    clienteCreditoId: borrador.clienteCreditoId ?? null,
     lineas: borrador.lineas.map((linea) => ({
       productoId: linea.productoId,
       cantidad: linea.cantidad,

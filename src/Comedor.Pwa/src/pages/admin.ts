@@ -104,8 +104,15 @@ function htmlMiniaturaProducto(producto?: Producto): string {
   `;
 }
 
-function leerArchivoImagen(formulario: HTMLFormElement): File | null {
-  const entrada = formulario.querySelector<HTMLInputElement>('input[type="file"][name="imagen"]');
+function normalizarTexto(valor: string): string {
+  return valor
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('es');
+}
+
+function leerArchivoImagen(raiz: ParentNode): File | null {
+  const entrada = raiz.querySelector<HTMLInputElement>('input[type="file"][name="imagen"]');
   return entrada?.files?.[0] ?? null;
 }
 
@@ -158,6 +165,7 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
   let mensajeLogin = '';
   let categorias: Categoria[] = [];
   let productos: Producto[] = [];
+  let filtroProductos = '';
   let plantillas: Plantilla[] = [];
   let clientesCredito: ClienteCredito[] = [];
   let estado: EstadoAdmin | null = null;
@@ -430,106 +438,164 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
       .map((categoria) => `<option value="${categoria.id}" ${categoria.id === seleccionada ? 'selected' : ''}>${escapeHtml(categoria.nombre)}</option>`)
       .join('');
 
-    const filas = productos.map((producto) => `
-      <form class="fila-admin fila-producto" data-producto-id="${producto.id}">
-        <div class="campo-admin campo-imagen-producto">
-          <span>Imagen</span>
-          <div class="imagen-producto-controles">
-            ${htmlMiniaturaProducto(producto)}
-            <div class="imagen-producto-acciones">
-              <input type="file" name="imagen" accept="image/jpeg,image/png,image/webp" aria-label="Imagen de ${escapeHtml(producto.nombre)}" />
-              ${producto.imagenUrl
-                ? `<button type="button" class="boton-texto" data-quitar-imagen-producto="${producto.id}">Quitar imagen</button>`
-                : ''}
-            </div>
-          </div>
-        </div>
-        <label class="campo-admin">
-          <span>Nombre</span>
-          <input name="nombre" maxlength="120" value="${escapeHtml(producto.nombre)}" required />
-        </label>
-        <label class="campo-admin">
-          <span>Categoría</span>
-          <select name="categoriaId">${opcionesCategorias(producto.categoriaId)}</select>
-        </label>
-        <label class="campo-admin">
-          <span>Unidad</span>
-          <input name="unidad" maxlength="30" value="${escapeHtml(producto.unidad)}" required />
-        </label>
-        <label class="campo-admin">
-          <span>Precio (C$)</span>
-          <input name="precio" inputmode="decimal" value="${aPrecio(producto.precioCentavos)}" required />
-        </label>
-        <label class="campo-admin campo-opciones">
-          <span>Opciones de preparación (separadas por coma)</span>
-          <input
-            name="opcionesPreparacion"
-            maxlength="1000"
-            placeholder="Ej. Revuelto, Entero yema suave, Entero yema dura"
-            value="${escapeHtml((producto.opcionesPreparacion ?? []).join(', '))}"
-          />
-        </label>
-        <label class="campo-admin campo-corto">
-          <span>Orden</span>
-          <input name="orden" type="number" min="0" max="100000" value="${producto.orden}" />
-        </label>
-        <label class="check-admin">
-          <input name="activo" type="checkbox" ${producto.activo ? 'checked' : ''} />
-          Activo
-        </label>
-        <div class="acciones-formulario">
-          <button type="submit" class="boton-primario">Guardar</button>
-        </div>
-      </form>
-    `).join('');
+    const consulta = normalizarTexto(filtroProductos.trim());
+    const visibles = consulta
+      ? productos.filter((producto) => normalizarTexto(producto.nombre).includes(consulta))
+      : productos;
 
-    return `
-      <form id="nuevo-producto" class="formulario-admin">
-        <h2>Nuevo producto</h2>
-        <div class="fila-campos">
-          <label class="campo-admin">
-            <span>Nombre</span>
-            <input name="nombre" maxlength="120" required />
-          </label>
-          <label class="campo-admin">
-            <span>Categoría</span>
-            <select name="categoriaId" required>${opcionesCategorias(categorias[0]?.id ?? 0)}</select>
-          </label>
-          <label class="campo-admin">
-            <span>Unidad</span>
-            <input name="unidad" maxlength="30" value="unidad" required />
-          </label>
-          <label class="campo-admin">
-            <span>Precio (C$)</span>
-            <input name="precio" inputmode="decimal" placeholder="0.00" required />
-          </label>
-          <label class="campo-admin campo-opciones">
-            <span>Opciones de preparación (separadas por coma)</span>
+    const filas = productos.map((producto) => {
+      const nombre = escapeHtml(producto.nombre);
+      const coincide = !consulta || normalizarTexto(producto.nombre).includes(consulta);
+      const accionImagen = producto.imagenUrl ? 'Cambiar' : 'Subir';
+      return `
+        <tr
+          data-producto-id="${producto.id}"
+          data-nombre-busqueda="${escapeHtml(normalizarTexto(producto.nombre))}"
+          class="${producto.activo ? '' : 'producto-inactivo'}"
+          ${coincide ? '' : 'hidden'}
+        >
+          <td class="celda-imagen-producto">
+            <div class="controles-imagen-producto">
+              ${htmlMiniaturaProducto(producto)}
+              <div class="imagen-producto-acciones">
+                <input
+                  type="file"
+                  name="imagen"
+                  accept="image/jpeg,image/png,image/webp"
+                  aria-label="Seleccionar imagen de ${nombre}"
+                  hidden
+                />
+                <button
+                  type="button"
+                  class="boton-secundario boton-imagen"
+                  data-elegir-imagen-producto="${producto.id}"
+                  aria-label="${accionImagen} imagen de ${nombre}"
+                >${accionImagen}</button>
+                ${producto.imagenUrl
+                  ? `<button type="button" class="boton-texto" data-quitar-imagen-producto="${producto.id}" aria-label="Quitar imagen de ${nombre}">Quitar</button>`
+                  : ''}
+              </div>
+            </div>
+          </td>
+          <td>
+            <input name="nombre" maxlength="120" required value="${escapeHtml(producto.nombre)}" aria-label="Nombre de ${nombre}" />
+          </td>
+          <td>
+            <select name="categoriaId" aria-label="Categoría de ${nombre}">${opcionesCategorias(producto.categoriaId)}</select>
+          </td>
+          <td>
+            <input name="unidad" maxlength="30" required value="${escapeHtml(producto.unidad)}" aria-label="Unidad de ${nombre}" />
+          </td>
+          <td>
+            <input name="precio" inputmode="decimal" required value="${aPrecio(producto.precioCentavos)}" aria-label="Precio de ${nombre}" />
+          </td>
+          <td>
             <input
               name="opcionesPreparacion"
               maxlength="1000"
-              placeholder="Ej. Revuelto, Entero yema suave, Entero yema dura"
+              placeholder="Ej. Revuelto, Frito"
+              value="${escapeHtml((producto.opcionesPreparacion ?? []).join(', '))}"
+              aria-label="Opciones de preparación de ${nombre}"
             />
+          </td>
+          <td>
+            <input name="orden" type="number" min="0" max="100000" value="${producto.orden}" aria-label="Orden de ${nombre}" />
+          </td>
+          <td class="celda-activo-producto">
+            <input name="activo" type="checkbox" ${producto.activo ? 'checked' : ''} aria-label="Activo: ${nombre}" />
+          </td>
+          <td class="celda-guardar-producto">
+            <button
+              type="button"
+              class="boton-primario boton-guardar-producto"
+              data-guardar-producto="${producto.id}"
+              aria-label="Guardar ${nombre}"
+            >Guardar</button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    const mensajeVacio = productos.length === 0
+      ? 'No hay productos.'
+      : 'No hay productos que coincidan con la búsqueda.';
+
+    return `
+      <section class="productos-admin" id="productos-admin">
+        <form id="nuevo-producto" class="productos-nuevo" aria-label="Nuevo producto">
+          <h2 class="productos-nuevo-titulo">Nuevo producto</h2>
+          <label class="campo-admin">
+            <span>Nombre *</span>
+            <input name="nombre" maxlength="120" required aria-label="Nombre del nuevo producto" />
           </label>
-          <label class="campo-admin campo-corto">
-            <span>Orden</span>
-            <input name="orden" type="number" min="0" max="100000" value="999" />
+          <label class="campo-admin">
+            <span>Categoría *</span>
+            <select name="categoriaId" required aria-label="Categoría del nuevo producto">${opcionesCategorias(categorias[0]?.id ?? 0)}</select>
           </label>
-          <label class="check-admin">
-            <input name="activo" type="checkbox" checked />
-            Activo
+          <label class="campo-admin">
+            <span>Precio (C$) *</span>
+            <input name="precio" inputmode="decimal" placeholder="0.00" required aria-label="Precio del nuevo producto" />
           </label>
-          <div class="campo-admin campo-imagen-producto">
-            <span>Imagen (JPG, PNG o WebP, máx. 2 MB)</span>
+          <label class="campo-admin">
+            <span>Unidad *</span>
+            <input name="unidad" maxlength="30" value="unidad" required aria-label="Unidad del nuevo producto" />
+          </label>
+          <div class="campo-admin campo-imagen-nuevo">
+            <span>Imagen (opcional, JPG/PNG/WebP, máx. 2 MB)</span>
             <div class="imagen-producto-controles">
               ${htmlMiniaturaProducto()}
               <input type="file" name="imagen" accept="image/jpeg,image/png,image/webp" aria-label="Imagen del nuevo producto" />
             </div>
           </div>
+          <button type="submit" class="boton-primario boton-agregar-producto" id="agregar-producto">Agregar producto</button>
+        </form>
+
+        <div class="buscador-productos">
+          <input
+            id="filtro-productos"
+            type="search"
+            placeholder="Buscar producto por nombre..."
+            aria-label="Buscar producto por nombre"
+            value="${escapeHtml(filtroProductos)}"
+          />
+          <span id="contador-productos" class="contador-productos" aria-live="polite">Mostrando ${visibles.length} de ${productos.length} productos</span>
         </div>
-        <button type="submit" class="boton-primario">Crear producto</button>
-      </form>
-      <div class="lista-admin">${filas || '<p class="texto-suave">No hay productos.</p>'}</div>
+
+        <div class="tabla-productos-wrap">
+          <table class="tabla-productos" id="tabla-productos">
+            <colgroup>
+              <col class="col-imagen-producto" />
+              <col class="col-nombre-producto" />
+              <col class="col-categoria-producto" />
+              <col class="col-unidad-producto" />
+              <col class="col-precio-producto" />
+              <col class="col-opciones-producto" />
+              <col class="col-orden-producto" />
+              <col class="col-activo-producto" />
+              <col class="col-guardar-producto" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col">Imagen</th>
+                <th scope="col">Nombre</th>
+                <th scope="col">Categoría</th>
+                <th scope="col">Unidad</th>
+                <th scope="col">Precio (C$)</th>
+                <th scope="col">Opciones de preparación</th>
+                <th scope="col">Orden</th>
+                <th scope="col">Activo</th>
+                <th scope="col">Guardar</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filas}
+              <tr id="fila-vacia-productos" class="fila-vacia-productos" ${visibles.length > 0 ? 'hidden' : ''}>
+                <td colspan="9">${mensajeVacio}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
     `;
   }
 
@@ -807,7 +873,7 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
     };
   }
 
-  function leerProductoFormulario(formulario: HTMLFormElement): {
+  function leerProductoFormulario(raiz: ParentNode): {
     categoriaId: number;
     nombre: string;
     unidad: string;
@@ -816,15 +882,17 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
     orden: number;
     opcionesPreparacion: string[];
   } {
-    const datos = new FormData(formulario);
+    const valor = (selector: string): string => raiz.querySelector<HTMLInputElement | HTMLSelectElement>(selector)?.value ?? '';
+    const activo = raiz.querySelector<HTMLInputElement>('[name="activo"]')?.checked ?? true;
+    const ordenTexto = valor('[name="orden"]').trim();
     return {
-      categoriaId: Number.parseInt(String(datos.get('categoriaId') ?? '0'), 10),
-      nombre: String(datos.get('nombre') ?? '').trim(),
-      unidad: String(datos.get('unidad') ?? '').trim(),
-      precioCentavos: aCentavos(String(datos.get('precio') ?? '')),
-      activo: datos.get('activo') === 'on',
-      orden: Number.parseInt(String(datos.get('orden') ?? '0'), 10) || 0,
-      opcionesPreparacion: String(datos.get('opcionesPreparacion') ?? '')
+      categoriaId: Number.parseInt(valor('[name="categoriaId"]'), 10) || 0,
+      nombre: valor('[name="nombre"]').trim(),
+      unidad: valor('[name="unidad"]').trim(),
+      precioCentavos: aCentavos(valor('[name="precio"]')),
+      activo,
+      orden: ordenTexto === '' ? 0 : Number.parseInt(ordenTexto, 10) || 0,
+      opcionesPreparacion: valor('[name="opcionesPreparacion"]')
         .split(',')
         .map((opcion) => opcion.trim())
         .filter((opcion) => opcion.length > 0),
@@ -912,17 +980,66 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
       });
     };
 
+    interface PosicionScroll {
+      pagina: number;
+      tabla: number;
+      horizontal: number;
+    }
+
+    const capturarScroll = (): PosicionScroll => {
+      const wrap = contenedor.querySelector<HTMLElement>('.tabla-productos-wrap');
+      return {
+        pagina: typeof window.scrollY === 'number' ? window.scrollY : 0,
+        tabla: wrap?.scrollTop ?? 0,
+        horizontal: wrap?.scrollLeft ?? 0,
+      };
+    };
+
+    const restaurarScroll = (posicion: PosicionScroll): void => {
+      if (posicion.pagina > 0) {
+        try {
+          window.scrollTo(0, posicion.pagina);
+        } catch {
+          void 0;
+        }
+      }
+
+      const wrap = contenedor.querySelector<HTMLElement>('.tabla-productos-wrap');
+      if (wrap) {
+        wrap.scrollTop = posicion.tabla;
+        wrap.scrollLeft = posicion.horizontal;
+      }
+    };
+
     const guardarConImagen = async (
-      formulario: HTMLFormElement,
+      raiz: ParentNode,
       guardar: () => Promise<Producto>,
       mensajeExito: string,
       mensajeErrorImagen: string,
+      boton?: HTMLButtonElement | null,
+      textoOcupado = 'Guardando…',
     ): Promise<void> => {
-      const archivo = leerArchivoImagen(formulario);
+      if (boton?.disabled) {
+        return;
+      }
+
+      const textoOriginal = boton?.textContent ?? '';
+      const archivo = leerArchivoImagen(raiz);
+      const posicionScroll = capturarScroll();
+      if (boton) {
+        boton.disabled = true;
+        boton.textContent = textoOcupado;
+      }
+
       let productoGuardado: Producto;
       try {
         productoGuardado = await guardar();
       } catch (excepcion) {
+        if (boton) {
+          boton.disabled = false;
+          boton.textContent = textoOriginal;
+        }
+
         manejarError(excepcion);
         return;
       }
@@ -943,6 +1060,7 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
 
       await recargar();
       render();
+      restaurarScroll(posicionScroll);
       if (errorImagen) {
         toast(`${mensajeErrorImagen}: ${errorImagen}`, 'error');
       } else {
@@ -950,20 +1068,68 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
       }
     };
 
+    const actualizarFiltroProductos = (): void => {
+      const consulta = normalizarTexto(filtroProductos.trim());
+      let visibles = 0;
+      contenedor.querySelectorAll<HTMLTableRowElement>('#tabla-productos tbody tr[data-producto-id]').forEach((fila) => {
+        const coincide = !consulta || (fila.dataset.nombreBusqueda ?? '').includes(consulta);
+        fila.hidden = !coincide;
+        if (coincide) {
+          visibles++;
+        }
+      });
+
+      const contador = contenedor.querySelector<HTMLElement>('#contador-productos');
+      if (contador) {
+        contador.textContent = `Mostrando ${visibles} de ${productos.length} productos`;
+      }
+
+      const vacia = contenedor.querySelector<HTMLTableRowElement>('#fila-vacia-productos');
+      if (vacia) {
+        vacia.hidden = visibles > 0;
+        const celda = vacia.querySelector('td');
+        if (celda) {
+          celda.textContent = productos.length === 0
+            ? 'No hay productos.'
+            : 'No hay productos que coincidan con la búsqueda.';
+        }
+      }
+    };
+
     conectarMiniaturas();
+
+    const filtro = contenedor.querySelector<HTMLInputElement>('#filtro-productos');
+    filtro?.addEventListener('input', () => {
+      filtroProductos = filtro.value;
+      actualizarFiltroProductos();
+    });
 
     const nuevo = contenedor.querySelector<HTMLFormElement>('#nuevo-producto');
     nuevo?.addEventListener('submit', (evento) => {
       evento.preventDefault();
+      const boton = nuevo.querySelector<HTMLButtonElement>('button[type="submit"]');
+      if (boton?.disabled) {
+        return;
+      }
+
       const datos = leerProductoFormulario(nuevo);
+      if (!datos.nombre) {
+        toast('Escriba el nombre del producto.', 'error');
+        return;
+      }
+
+      if (!datos.categoriaId) {
+        toast('Seleccione una categoría.', 'error');
+        return;
+      }
+
       if (datos.precioCentavos === null) {
         toast('Escriba un precio válido, por ejemplo 18.50.', 'error');
         return;
       }
 
-      const errorOpciones = validarOpcionesPreparacion(datos.opcionesPreparacion);
-      if (errorOpciones) {
-        toast(errorOpciones, 'error');
+      if (!datos.unidad) {
+        toast('Escriba la unidad del producto.', 'error');
         return;
       }
 
@@ -974,19 +1140,35 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
           nombre: datos.nombre,
           unidad: datos.unidad,
           precioCentavos: datos.precioCentavos!,
-          activo: datos.activo,
-          orden: datos.orden,
-          opcionesPreparacion: datos.opcionesPreparacion,
+          activo: true,
+          orden: 999,
+          opcionesPreparacion: [],
         }),
         'Producto creado.',
         'Producto creado, pero no se pudo subir la imagen',
+        boton,
+        'Creando…',
       );
     });
 
-    contenedor.querySelectorAll<HTMLFormElement>('[data-producto-id]').forEach((formulario) => {
-      formulario.addEventListener('submit', (evento) => {
-        evento.preventDefault();
-        const datos = leerProductoFormulario(formulario);
+    contenedor.querySelectorAll<HTMLTableRowElement>('#tabla-productos tbody tr[data-producto-id]').forEach((fila) => {
+      const boton = fila.querySelector<HTMLButtonElement>('[data-guardar-producto]');
+      boton?.addEventListener('click', () => {
+        if (boton.disabled) {
+          return;
+        }
+
+        const datos = leerProductoFormulario(fila);
+        if (!datos.nombre) {
+          toast('El nombre del producto es obligatorio.', 'error');
+          return;
+        }
+
+        if (!datos.unidad) {
+          toast('La unidad es obligatoria.', 'error');
+          return;
+        }
+
         if (datos.precioCentavos === null) {
           toast('Escriba un precio válido, por ejemplo 18.50.', 'error');
           return;
@@ -999,8 +1181,8 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
         }
 
         void guardarConImagen(
-          formulario,
-          () => api.adminActualizarProducto(token!, Number(formulario.dataset.productoId), {
+          fila,
+          () => api.adminActualizarProducto(token!, Number(fila.dataset.productoId), {
             categoriaId: datos.categoriaId,
             nombre: datos.nombre,
             unidad: datos.unidad,
@@ -1011,19 +1193,33 @@ export async function renderAdmin(contenedor: HTMLElement): Promise<() => void> 
           }),
           'Producto guardado.',
           'Producto guardado, pero no se pudo subir la imagen',
+          boton,
         );
+      });
+    });
+
+    contenedor.querySelectorAll<HTMLButtonElement>('[data-elegir-imagen-producto]').forEach((boton) => {
+      boton.addEventListener('click', () => {
+        const fila = boton.closest<HTMLElement>('[data-producto-id]');
+        fila?.querySelector<HTMLInputElement>('input[type="file"][name="imagen"]')?.click();
       });
     });
 
     contenedor.querySelectorAll<HTMLButtonElement>('[data-quitar-imagen-producto]').forEach((boton) => {
       boton.addEventListener('click', () => {
+        if (boton.disabled) {
+          return;
+        }
+
         const id = Number(boton.dataset.quitarImagenProducto);
+        const posicionScroll = capturarScroll();
         boton.disabled = true;
         void (async () => {
           try {
             await api.adminEliminarImagenProducto(token!, id);
             await recargar();
             render();
+            restaurarScroll(posicionScroll);
             toast('Imagen eliminada.');
           } catch (excepcion) {
             manejarError(excepcion);

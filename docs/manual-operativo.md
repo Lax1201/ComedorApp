@@ -168,12 +168,14 @@ Los datos están en `C:\ProgramData\Comedor\`:
 
 ## 2. Registrar un pedido
 
-1. Gire el teléfono Android a **horizontal**; la PWA instalada se bloquea en horizontal. En
-   Inicio toque **PARA AQUÍ** o **PARA LLEVAR**.
-2. En la cabecera compacta escriba el **nombre del cliente**. Es obligatorio. Si el pedido es
-   **a cuenta de crédito**, marque **Cargar a crédito** y elija un cliente activo de la lista
-   autorizada; la app rellena el nombre oficial y no permite escribir un nombre libre para
-   crédito.
+1. Gire el teléfono Android a **horizontal** (recomendado para registrar pedidos) o déjelo en
+   vertical: la PWA sigue la orientación del sensor (`orientation: any`) y ofrece el diseño de
+   respaldo vertical. En Inicio toque **PARA AQUÍ** o **PARA LLEVAR**.
+2. En la cabecera compacta escriba el **nombre del cliente** como texto libre. Es obligatorio.
+   En Nuevo pedido ya no hay opción de crédito: si la comanda es a crédito, primero regístrela
+   normalmente y luego, en **Órdenes → detalle** de una comanda `SIN_PAGAR`, use **Pasar a
+   crédito** y elija un cliente activo de la lista autorizada. Los clientes se gestionan en
+   **Créditos** y en **Administración**.
 3. Use los filtros horizontales **Todos**, las categorías reales (**Comidas, Cafés, Lácteos,
    Extras, Bebidas**) o **Rápidos** y toque las tarjetas de producto para agregarlas. La
    cuadrícula muestra primero los productos según su campo **Orden** (prioridad manual de
@@ -390,14 +392,21 @@ pedir PIN.
   automáticamente un **placeholder con las iniciales**; no bloquea el pedido. Si desea
   recuperarla, suba la imagen de nuevo desde Administración.
 
-### Uso en el teléfono Android girado
+### Uso en el teléfono Android (horizontal o vertical)
 
-- La PWA instalada usa orientación **horizontal** (`landscape`). Gire el teléfono; en la
-  primera apertura después de actualizar puede ser necesario cerrar y volver a abrir la app para
-  que el manifest nuevo aplique.
-- En horizontal verá la cabecera compacta (volver, **Comer aquí / Para llevar**, nombre,
-  **Cargar a crédito** y aviso de borrador), la fila de filtros **Todos / categorías / Rápidos**,
-  la cuadrícula de tarjetas a la izquierda y el panel de la orden fijo a la derecha.
+- La PWA instalada usa `orientation: any`: puede girar el teléfono y la pantalla sigue al sensor.
+  El diseño principal es **horizontal**; en vertical se usa el diseño de respaldo. En la primera
+  apertura después de actualizar puede ser necesario cerrar y volver a abrir la app
+  (o recargarla) para que el manifest nuevo aplique.
+- En horizontal verá la cabecera compacta (volver, **Comer aquí / Para llevar**, nombre y aviso
+  de borrador), la fila de filtros **Todos / categorías / Rápidos**, la cuadrícula de tarjetas a
+  la izquierda y el panel de la orden fijo a la derecha.
+- En vertical (teléfono) se ahorra espacio: se oculta la barra superior del comedor y los
+  indicadores, así como el botón atrás y el título “Nuevo pedido”; primero aparece el campo
+  **Nombre del cliente** y debajo **Comer aquí / Para llevar** lado a lado en una fila compacta,
+  seguidos de las categorías y la cuadrícula de productos. El panel de la orden queda arriba con
+  su altura habitual de respaldo. En modo adición se muestra el destino compacto en lugar del
+  selector y el nombre.
 - Cada tarjeta de producto muestra su foto completa (o el placeholder de iniciales) y el nombre
   debajo, sin precio; el precio y el total están en el panel derecho. Las filas de la cuadrícula
   miden el alto real de la tarjeta y la cuadrícula tiene scroll vertical interno.
@@ -417,11 +426,17 @@ En Inicio, enlace **Administración**.
 - Tras 5 intentos fallidos, la administración bloquea nuevos intentos durante 5 minutos.
 - La sesión dura 30 minutos y se cierra al tocar **Salir** o al expirar.
 - Secciones:
-  - **Productos:** crear, cambiar nombre, categoría, unidad, precio, orden, activo/inactivo,
-    **opciones de preparación** (separadas por coma, máximo 12 opciones de 40 caracteres cada
-    una) e **imagen** (JPG, PNG o WebP, máximo 2 MB; se sube después de guardar y se puede
-    reemplazar o quitar con **Quitar imagen**). El orden por defecto de un producto nuevo es
-    `999`. Si el producto tiene opciones, el pedido exige elegir una. Un producto nunca se
+  - **Productos:** tabla editable y compacta con buscador por nombre (sin distinguir mayúsculas
+    ni acentos) y contador de visibles/total; la ruta Administración usa un contenedor más ancho
+    en laptop y la tabla tiene scroll horizontal propio en ventanas angostas. Cada fila permite editar
+    nombre, categoría, unidad, precio, **opciones de preparación** (separadas por coma, máximo
+    12 opciones de 40 caracteres cada una), orden y activo/inactivo, y guardar con **Guardar**.
+    La imagen (JPG, PNG o WebP, máximo 2 MB) se sube o reemplaza con **Cambiar/Subir** y se
+    quita con **Quitar**; si falta o falla se muestra el placeholder de iniciales. Las filas
+    inactivas (por ejemplo, Empaque) se ven atenuadas pero siguen editables para reactivarlas.
+    La franja **Nuevo producto** solo pide nombre, categoría, precio, unidad e imagen opcional:
+    crea el producto con `Activo = true`, `Orden = 999` y sin opciones; luego se editan en la
+    tabla. Si el producto tiene opciones, el pedido exige elegir una. Un producto nunca se
     elimina físicamente.
   - **Categorías:** crear, editar, activar/desactivar o eliminar si no tiene productos.
   - **Platos rápidos:** crear/editar plantillas con productos y cantidades; activar/desactivar.
@@ -571,7 +586,7 @@ powershell -ExecutionPolicy Bypass -File scripts\instalar-servicio.ps1
 | La laptop se reinició | Iniciar sesión/servicio; revisar trabajos `RESULTADO_INCIERTO`. |
 | No se puede entrar a Administración | PIN correcto; tras 5 fallos esperar 5 minutos; sesión de 30 minutos. |
 | Una foto no aparece en el teléfono | La tarjeta muestra el placeholder de iniciales; verifique el archivo en Administración, recargue la PWA (la caché de `/media` dura hasta 30 días) o vuelva a subir la imagen. |
-| La PWA sigue en vertical o con diseño viejo | Cierre y vuelva a abrir la PWA o recargue en Chrome; verifique que el manifest actualizado tenga orientación horizontal. |
+| La PWA no gira o sigue con diseño viejo | Cierre y vuelva a abrir la PWA o recargue en Chrome; verifique que el manifest actualizado tenga `orientation: any` y que el teléfono no tenga bloqueo de rotación activado. |
 | No aparece el producto Empaque en el catálogo | Es correcto: quedó inactivo en Extras para conservar historial; el cargo automático de empaque para llevar sigue funcionando. |
 
 Logs:
@@ -591,9 +606,10 @@ Marque y anote resultados:
 - [ ] Instalar la PWA en la pantalla de inicio del Android.
 - [ ] Confirmar que el nombre local (DNS del router) y/o la IP reservada funcionan desde el Android.
 - [ ] Registrar y **imprimir un pedido real desde la PWA**; verificar tildes, ñ, corte y total.
-- [ ] Girar el Android a horizontal y comprobar que la PWA queda bloqueada en horizontal, que la
-      cabecera es compacta, que la cuadrícula muestra primero los populares con foto/placeholder
-      y que el panel de orden queda a la derecha con scroll interno.
+- [ ] Girar el Android entre horizontal y vertical y comprobar que la PWA sigue al sensor; en
+      horizontal la cabecera es compacta, la cuadrícula muestra primero los populares con
+      foto/placeholder y el panel de orden queda a la derecha con scroll interno; en vertical se
+      usa el panel de orden superior de respaldo.
 - [ ] Probar los filtros **Todos**, una categoría y **Rápidos**; agregar un plato rápido con un
       componente con preparación y cancelar para confirmar que no agrega componentes.
 - [ ] Subir una foto desde Administración en la laptop, verla en la tarjeta del teléfono,

@@ -276,7 +276,7 @@ Antes de confirmar se muestra: nombre, tipo de pedido, productos, cantidades, pr
 
 ## 6.7. Clientes con crédito autorizado
 - Solo los clientes registrados y activos en `ClienteCredito` pueden recibir crédito. La lista se administra con PIN desde Administración.
-- En **Nuevo pedido** se puede marcar opcionalmente **Cargar a crédito** y elegir un cliente activo; la PWA rellena el nombre oficial y envía `clienteCreditoId`. El servidor valida existencia y actividad y asigna `EstadoPago = A_CREDITO`.
+- En **Nuevo pedido** el nombre del cliente es texto libre y no se ofrece la opción de crédito. El crédito se asigna después desde **Órdenes → detalle** de una comanda `SIN_PAGAR` con **Pasar a crédito**, eligiendo un cliente activo; el servidor valida existencia y actividad y asigna `EstadoPago = A_CREDITO`. El endpoint `POST /api/comandas` conserva `clienteCreditoId` opcional para clientes externos.
 - Desde **Órdenes → detalle** una comanda `SIN_PAGAR` puede pasarse a crédito con **Pasar a crédito** eligiendo obligatoriamente un cliente activo; no se acepta texto libre.
 - El apartado **Créditos** lista los clientes con su saldo pendiente y permite consultar movimientos, registrar abonos parciales o **Liquidar todo** (sin PIN, con confirmación explícita e `Idempotency-Key`) y, opcionalmente, imprimir un comprobante de forma manual.
 - Los abonos se anulan únicamente con PIN desde Administración/Créditos; nunca se borran físicamente.
